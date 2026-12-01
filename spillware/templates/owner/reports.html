@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}PDF &amp; HTML Reports{% endblock %}
+{% block page_title %}Create &amp; Download Reports{% endblock %}
+{% block page_subtitle %}Build an easy-to-read PDF or HTML report showing file changes, USB clues, and any paused gaps.{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-4 sw-animate-in">
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Create a Report</h2>
+      </div>
+      <p class="small text-secondary">
+        Your report includes saved SHA-256 versions, timeline events, possible USB copies, confidence notes, and any times watching was paused.
+      </p>
+      <form method="post" action="{{ url_for('owner.request_report') }}" data-loading-text="Building Report...">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-3">
+          <label class="form-label" for="rep-target">Choose Watched File or Folder</label>
+          <select id="rep-target" name="target_id" class="form-select" required>
+            {% for t in targets %}
+              <option value="{{ t.id }}">[{{ t.target_type|upper }}] {{ t.target_path }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="rep-format">File Format</label>
+          <select id="rep-format" name="report_format" class="form-select">
+            <option value="both">PDF + HTML (Recommended)</option>
+            <option value="pdf">PDF Document Only</option>
+            <option value="html">HTML Web Page Only</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-sw-primary w-100" {% if not targets %}disabled{% endif %}>
+          Build &amp; Save Report
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-8 sw-animate-in">
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Saved Reports</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Watched File / Folder</th>
+              <th>Format</th>
+              <th>Status</th>
+              <th>Created On (UTC)</th>
+              <th>Download</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in reports %}
+            <tr>
+              <td>#{{ r.id }}</td>
+              <td class="mono">{{ r.file_path }}</td>
+              <td>{{ r.report_format|upper }}</td>
+              <td>
+                {% if r.status == 'generated' %}
+                  <span class="sw-badge sw-badge-active">GENERATED</span>
+                {% elif r.status == 'failed' %}
+                  <span class="sw-badge sw-badge-error">FAILED</span>
+                {% else %}
+                  <span class="sw-badge sw-badge-possible">{{ r.status|upper }}</span>
+                {% endif %}
+              </td>
+              <td class="mono">{{ r.requested_at[:19] }}</td>
+              <td class="d-flex gap-2">
+                {% if r.status == 'generated' %}
+                  {% if r.pdf_filename %}
+                    <a class="btn btn-sw-primary btn-sm" href="{{ url_for('owner.download_report', report_id=r.id, fmt='pdf') }}">Download PDF</a>
+                  {% endif %}
+                  {% if r.html_filename %}
+                    <a class="btn btn-sw-outline btn-sm" href="{{ url_for('owner.download_report', report_id=r.id, fmt='html') }}">Download HTML</a>
+                  {% endif %}
+                {% else %}
+                  <span class="small text-secondary">{{ r.error_message or 'Unavailable' }}</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-secondary">No reports requested yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

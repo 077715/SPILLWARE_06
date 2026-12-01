@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}File Owner Sign In &amp; Registration{% endblock %}
+
+{% block public_content %}
+<div class="sw-login-wrap">
+  <section class="sw-login-visual">
+    <canvas id="login-three-canvas" aria-hidden="true"></canvas>
+
+    <div class="sw-login-visual-inner">
+      <div class="d-flex align-items-center gap-2 mb-3">
+        <a href="{{ url_for('auth.index') }}" class="btn btn-sw-outline btn-sm">&larr; Homepage</a>
+        <span class="sw-badge sw-badge-correlated">FILE OWNER PORTAL</span>
+      </div>
+      <h1 class="display-6 fw-bold mb-3" style="color: var(--sw-text);">
+        When data spills, we tell the story.
+      </h1>
+      <p class="fs-6 mb-4 text-secondary">
+        Create your File Owner account or sign in to choose files to watch, check USB drive clues, and download clear reports.
+      </p>
+    </div>
+
+    <div class="sw-login-visual-inner">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="p-3 rounded" style="background: rgba(255,255,255,0.92); border: 1px solid var(--sw-border);">
+            <div class="small fw-bold" style="color: var(--sw-pink);">Simple Approval Step</div>
+            <div class="small mt-1 text-secondary">New File Owner accounts wait for an Admin to approve them before signing in.</div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="p-3 rounded" style="background: rgba(255,255,255,0.92); border: 1px solid var(--sw-border);">
+            <div class="small fw-bold" style="color: var(--sw-pink-deep);">Private Workspace</div>
+            <div class="small mt-1 text-secondary">Only you and approved Admins can see your watched files, timeline, and reports.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sw-login-form-pane">
+    <div class="sw-login-card sw-animate-in">
+      <div class="d-flex align-items-center gap-2 mb-3">
+        <div class="sw-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 100 112" width="22" height="24" xmlns="http://www.w3.org/2000/svg"><path d="M50 4C44 26 14 54 14 78c0 18 16 32 36 32s36-14 36-32C86 54 56 26 50 4z" fill="#fff" opacity=".95"/><rect x="33" y="45" width="34" height="44" rx="5" fill="#db2777" stroke="#fff" stroke-width="2"/><path d="M40 58h20M40 67h14" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>
+        </div>
+        <div>
+          <div class="fw-bold">File Owner Sign In</div>
+          <div class="small text-secondary">Sign in or create an account for Admin approval</div>
+        </div>
+      </div>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, msg in messages %}
+            <div class="sw-alert sw-alert-{{ category }}" role="alert">{{ msg }}</div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      {% set active_tab = request.args.get('tab', 'owner_login') %}
+      <div class="sw-pill-tabs mb-3" role="tablist">
+        <button type="button" class="sw-pill-tab {% if active_tab != 'register' %}active{% endif %}" data-login-tab="owner_login">Sign In</button>
+        <button type="button" class="sw-pill-tab {% if active_tab == 'register' %}active{% endif %}" data-login-tab="register">Register File Owner</button>
+      </div>
+
+      <!-- File Owner Sign In -->
+      <div id="pane-owner_login" class="{% if active_tab == 'register' %}d-none{% endif %}">
+        <form method="post" action="{{ url_for('auth.login') }}" data-loading-text="Signing In..." data-sw-auth-form="login" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="expected_role" value="owner">
+          <div class="mb-3">
+            <label for="owner-identifier" class="form-label">Email Address or Username</label>
+            <input id="owner-identifier" name="identifier" type="text" class="form-control" required autocomplete="username" placeholder="username or email@org.local">
+          </div>
+          <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center">
+              <label for="owner-password" class="form-label mb-1">Password</label>
+              <a href="{{ url_for('auth.forgot_password') }}" class="small" style="color: var(--sw-pink); font-weight: 500;">Forgot password?</a>
+            </div>
+            <div class="sw-password-wrap">
+              <input id="owner-password" name="password" type="password" class="form-control pe-5" required autocomplete="current-password" placeholder="Enter password">
+              <button type="button" class="sw-password-toggle" data-toggle-password="owner-password">SHOW</button>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-sw-primary w-100 py-2">Sign In as File Owner</button>
+        </form>
+      </div>
+
+      <!-- File Owner Registration -->
+      <div id="pane-register" class="{% if active_tab != 'register' %}d-none{% endif %}">
+        <form method="post" action="{{ url_for('auth.register_owner') }}" data-loading-text="Submitting..." data-sw-auth-form="register" novalidate>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="mb-2">
+            <label for="reg-fn" class="form-label">Full Name</label>
+            <input id="reg-fn" name="full_name" type="text" class="form-control" required placeholder="Full Name">
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label for="reg-em" class="form-label">Email Address</label>
+              <input id="reg-em" name="email" type="email" class="form-control" required placeholder="owner@org.local">
+            </div>
+            <div class="col-6">
+              <label for="reg-u" class="form-label">Username</label>
+              <input id="reg-u" name="username" type="text" class="form-control" required minlength="3" maxlength="32" placeholder="username">
+            </div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label for="reg-pw" class="form-label">Password (8+)</label>
+              <div class="sw-password-wrap">
+                <input id="reg-pw" name="password" type="password" class="form-control pe-5" required minlength="8">
+                <button type="button" class="sw-password-toggle" data-toggle-password="reg-pw">SHOW</button>
+              </div>
+            </div>
+            <div class="col-6">
+              <label for="reg-cpw" class="form-label">Confirm Password</label>
+              <div class="sw-password-wrap">
+                <input id="reg-cpw" name="confirm_password" type="password" class="form-control pe-5" required minlength="8">
+                <button type="button" class="sw-password-toggle" data-toggle-password="reg-cpw">SHOW</button>
+              </div>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-sw-primary w-100 py-2">Submit Registration for Admin Approval</button>
+        </form>
+      </div>
+      <div class="text-center mt-3 pt-3" style="border-top: 1px solid var(--sw-border);">
+        <a href="{{ url_for('auth.admin_access') }}" class="small text-secondary">Are you an Administrator? <span style="color: var(--sw-pink); font-weight: 600;">Open Admin Portal &rarr;</span></a>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/three.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/login-visual.js') }}"></script>
+<script src="{{ url_for('static', filename='js/auth-validation.js') }}"></script>
+<script>
+  document.querySelectorAll("[data-login-tab]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var target = btn.dataset.loginTab;
+      document.querySelectorAll("[data-login-tab]").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      ["owner_login", "register"].forEach(function (name) {
+        var pane = document.getElementById("pane-" + name);
+        if (pane) pane.classList.toggle("d-none", name !== target);
+      });
+    });
+  });
+</script>
+{% endblock %}

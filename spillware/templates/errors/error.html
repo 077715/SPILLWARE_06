@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} {{ title }}{% endblock %}
+
+{% block content %}
+<div class="sw-panel text-center py-5 mx-auto" style="max-width: 600px;">
+  <div class="display-5 fw-bold mb-2" style="color: var(--sw-pink);">{{ code }}</div>
+  <h2 class="h4 mb-2">{{ title }}</h2>
+  <p class="text-secondary mb-4">{{ message }}</p>
+  <div class="d-flex justify-content-center gap-2 flex-wrap">
+    {% if current_user.role == 'admin' %}
+      <a href="{{ url_for('admin.dashboard') }}" class="btn btn-sw-primary">Open Admin Portal</a>
+    {% else %}
+      <a href="{{ url_for('owner.dashboard') }}" class="btn btn-sw-primary">Open My Files</a>
+    {% endif %}
+    <a href="{{ url_for('auth.index') }}" class="btn btn-sw-outline">Return to Homepage</a>
+  </div>
+</div>
+{% endblock %}
+
+{% block public_content %}
+<div class="container py-5">
+  <div class="sw-panel text-center py-5 mx-auto" style="max-width: 560px;">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="text-start mb-3">
+          {% for category, flash_msg in messages %}
+            <div class="sw-alert sw-alert-{{ category }}" role="alert">{{ flash_msg }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+    <div class="display-5 fw-bold mb-2" style="color: var(--sw-pink);">{{ code }}</div>
+    <h2 class="h4 mb-2">{{ title }}</h2>
+    <p class="text-secondary mb-4">{{ message }}</p>
+    <div class="d-flex justify-content-center gap-2 flex-wrap">
+      <a href="{{ url_for('auth.login') }}" class="btn btn-sw-primary">Go to Sign In</a>
+      <a href="{{ url_for('auth.index') }}" class="btn btn-sw-outline">Return to Homepage</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

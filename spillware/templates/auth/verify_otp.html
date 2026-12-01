@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Enter Email OTP to Sign In{% endblock %}
+
+{% block public_content %}
+<div class="sw-login-wrap">
+  <section class="sw-login-visual">
+    <canvas id="login-three-canvas" aria-hidden="true"></canvas>
+    <div class="sw-login-visual-inner">
+      <div class="d-flex align-items-center gap-2 mb-3">
+        <a href="{{ url_for('auth.forgot_password') }}" class="btn btn-sw-outline btn-sm">&larr; Back</a>
+        <span class="sw-badge sw-badge-correlated">OTP SIGN IN</span>
+      </div>
+      <h1 class="display-6 fw-bold mb-3" style="color: var(--sw-text);">Enter your 6-digit OTP</h1>
+      <p class="fs-6 mb-4 text-secondary">
+        Your File Owner account is approved. Enter the 6-digit code sent to <strong>{{ masked_email }}</strong> to sign in now.
+      </p>
+    </div>
+    <div class="sw-login-visual-inner">
+      <div class="p-3 rounded" style="background: rgba(255,255,255,0.92); border: 1px solid var(--sw-border);">
+        <div class="small fw-bold" style="color: var(--sw-pink);">One-Time Code</div>
+        <div class="small mt-1 text-secondary">Valid for 10 minutes (up to 5 tries). You can also optionally set a new password at the same time.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sw-login-form-pane">
+    <div class="sw-login-card sw-animate-in">
+      <div class="d-flex align-items-center gap-2 mb-3">
+        <div class="sw-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 100 112" width="22" height="24" xmlns="http://www.w3.org/2000/svg"><path d="M50 4C44 26 14 54 14 78c0 18 16 32 36 32s36-14 36-32C86 54 56 26 50 4z" fill="#fff" opacity=".95"/><rect x="33" y="45" width="34" height="44" rx="5" fill="#db2777" stroke="#fff" stroke-width="2"/><path d="M40 58h20M40 67h14" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>
+        </div>
+        <div>
+          <div class="fw-bold">Verify OTP &amp; Sign In</div>
+          <div class="small text-secondary">Sent to {{ masked_email }}</div>
+        </div>
+      </div>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, msg in messages %}
+            <div class="sw-alert sw-alert-{{ category }}" role="alert">{{ msg }}</div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      {% if local_otp_preview %}
+      <div class="sw-alert sw-alert-success small" role="status">
+        <strong>Your Local Email OTP Code:</strong>
+        <span class="mono fs-6 ms-1" id="local-otp-code">{{ local_otp_preview }}</span>
+      </div>
+      {% endif %}
+
+      <form method="post" action="{{ url_for('auth.verify_otp') }}" data-loading-text="Signing In...">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-3">
+          <label for="otp-code" class="form-label">6-Digit OTP Code</label>
+          <input id="otp-code" name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" class="form-control mono fs-5 text-center" required autocomplete="one-time-code" placeholder="000000">
+        </div>
+
+        <details class="mb-3">
+          <summary class="small" style="cursor: pointer; color: var(--sw-pink); font-weight: 600;">Also set a new password (optional)</summary>
+          <div class="mt-2 pt-2" style="border-top: 1px solid var(--sw-border);">
+            <div class="mb-2">
+              <label for="otp-npw" class="form-label">New Password (8+ chars, letters &amp; numbers)</label>
+              <div class="sw-password-wrap">
+                <input id="otp-npw" name="new_password" type="password" class="form-control pe-5" minlength="8" autocomplete="new-password" placeholder="Optional">
+                <button type="button" class="sw-password-toggle" data-toggle-password="otp-npw">SHOW</button>
+              </div>
+            </div>
+            <div>
+              <label for="otp-cpw" class="form-label">Confirm New Password</label>
+              <div class="sw-password-wrap">
+                <input id="otp-cpw" name="confirm_password" type="password" class="form-control pe-5" minlength="8" autocomplete="new-password" placeholder="Optional">
+                <button type="button" class="sw-password-toggle" data-toggle-password="otp-cpw">SHOW</button>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <button type="submit" class="btn btn-sw-primary w-100 py-2">Verify OTP &amp; Sign In</button>
+      </form>
+
+      <div class="text-center mt-3 pt-3" style="border-top: 1px solid var(--sw-border);">
+        <a href="{{ url_for('auth.forgot_password') }}" class="small text-secondary">Need a new code? <span style="color: var(--sw-pink); font-weight: 600;">Send OTP again &rarr;</span></a>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/three.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/login-visual.js') }}"></script>
+{% endblock %}

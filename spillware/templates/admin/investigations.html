@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% from "components/badges.html" import honesty_badge, confidence_badge %}
+{% block title %}Admin — Timelines &amp; History{% endblock %}
+{% block page_title %}File Timelines &amp; History Check{% endblock %}
+{% block page_subtitle %}Read a File Owner's event story, check USB copy clues, and verify that saved records have not been altered.{% endblock %}
+
+{% block content %}
+<div class="sw-panel mb-4 sw-animate-in">
+  <form method="get" action="{{ url_for('admin.investigations') }}" class="row g-3 align-items-end">
+    <div class="col-md-4">
+      <label class="form-label" for="admin-owner-select">Choose File Owner</label>
+      <select id="admin-owner-select" name="owner_id" class="form-select">
+        {% for o in owners %}
+          <option value="{{ o.id }}" {% if o.id == selected_owner_id %}selected{% endif %}>
+            {{ o.full_name }} (@{{ o.username }})
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-5">
+      <label class="form-label" for="admin-target-select">File or Folder</label>
+      <select id="admin-target-select" name="target_id" class="form-select">
+        <option value="">All Watched Files</option>
+        {% for t in targets %}
+          <option value="{{ t.id }}" {% if t.id == selected_target_id %}selected{% endif %}>
+            [{{ t.target_type }}] {{ t.target_path }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <button type="submit" class="btn btn-sw-primary w-100">Show Timeline</button>
+    </div>
+  </form>
+</div>
+
+<div class="sw-alert {% if ledger_verification.valid %}sw-alert-success{% else %}sw-alert-danger{% endif %} mb-4">
+  <strong>Saved History Check (Tamper-Evident Chain):</strong>
+  {% if ledger_verification.valid %}
+    INTACT — {{ ledger_verification.verified_records }}/{{ ledger_verification.total_records }} saved records match across {{ ledger_verification.checkpoint_count }} checkpoint(s).
+  {% else %}
+    WARNING — {{ ledger_verification.tampered_or_broken_count }} problem(s) found in saved history.
+  {% endif %}
+  <div class="small mt-1">{{ ledger_verification.nature_note }}</div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-6 sw-animate-in">
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Connection Map (Files, Changes &amp; USB)</h2>
+      </div>
+      {% if graph_data.has_data %}
+        <div id="incident-graph-canvas"></div>
+        <script id="incident-graph-data" type="application/json">{{ graph_data|tojson }}</script>
+      {% else %}
+        <div class="p-4 text-center text-secondary">
+          No file changes, USB plug-ins, or possible matches recorded for this selection yet.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-lg-6 sw-animate-in">
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Step-by-Step Story Timeline</h2>
+      </div>
+      {% if timeline %}
+        <div class="sw-timeline" style="max-height: 410px; overflow-y: auto;">
+          {% for item in timeline %}
+          <div class="sw-timeline-item" data-label="{{ item.honesty_label }}">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <strong class="small">{{ item.title }}</strong>
+              {{ honesty_badge(item.honesty_label) }}
+            </div>
+            <div class="small text-secondary mono mb-1">{{ item.timestamp[:19] }} UTC &middot; {{ item.module }}</div>
+            <div class="small">{{ item.summary }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="p-4 text-center text-secondary">No timeline events recorded for this selection yet.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-12 sw-animate-in">
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">USB File Matches &amp; Confidence</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead>
+            <tr><th>Original File</th><th>File Found on USB</th><th>Same Digital ID?</th><th>Certainty</th><th>Why &amp; Limits</th></tr>
+          </thead>
+          <tbody>
+            {% for c in correlations %}
+            <tr>
+              <td class="mono">{{ c.source_file_path }}</td>
+              <td class="mono">{{ c.dest_file_path or '—' }}</td>
+              <td>{{ 'YES' if c.hash_match else 'NO' }}</td>
+              <td>
+                <div class="mb-1">{{ honesty_badge(c.honesty_label) }}</div>
+                <div>{{ confidence_badge(c.confidence_level) }}</div>
+              </td>
+              <td class="small">
+                <div>{{ c.confidence_explanation }}</div>
+                <div class="text-secondary mt-1">{{ c.limitations }}</div>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-secondary">No USB copy clues found for this selection yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/echarts-forensics.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% from "components/badges.html" import honesty_badge, session_badge %}
+{% block title %}Admin — Live Watching{% endblock %}
+{% block page_title %}Live Watching &amp; Paused Gaps{% endblock %}
+{% block page_subtitle %}See which File Owners have file watching turned on right now, any paused gaps, and recent file changes.{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-6 sw-animate-in">
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Watching Sessions</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead>
+            <tr><th>Owner</th><th>Status</th><th>Started (UTC)</th><th>Stopped / Last Check</th></tr>
+          </thead>
+          <tbody>
+            {% for s in sessions %}
+            <tr>
+              <td>@{{ s.owner_username }}</td>
+              <td>{{ session_badge(s.status) }}</td>
+              <td class="mono">{{ s.started_at[:19] }}</td>
+              <td class="mono">{{ (s.stopped_at or s.last_heartbeat_at)[:19] }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-secondary">No watching sessions have started yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6 sw-animate-in">
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Times Watching Was Off (Gaps)</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead>
+            <tr><th>Owner</th><th>Reason</th><th>Window (UTC)</th><th>What Happened</th></tr>
+          </thead>
+          <tbody>
+            {% for g in gaps %}
+            <tr>
+              <td>@{{ g.owner_username }}</td>
+              <td><span class="sw-badge sw-badge-possible">{{ g.gap_type }}</span></td>
+              <td class="mono">{{ g.started_at[:19] }} &rarr; {{ (g.ended_at or 'Ongoing')[:19] }}</td>
+              <td class="small">{{ g.details }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-secondary">No gaps recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 sw-animate-in">
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Recent File Changes ({{ total_events }})</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead>
+            <tr><th>When (UTC)</th><th>Owner</th><th>Change</th><th>File Path</th><th>New Digital ID (SHA-256)</th><th>Certainty</th></tr>
+          </thead>
+          <tbody>
+            {% for ev in events %}
+            <tr>
+              <td class="mono">{{ ev.wall_timestamp[:19] }}</td>
+              <td>@{{ ev.owner_username }}</td>
+              <td>{{ ev.event_type }}</td>
+              <td class="mono">{{ ev.file_path }}</td>
+              <td class="mono">{{ ev.sha256_after[:18] ~ '...' if ev.sha256_after else '—' }}</td>
+              <td>{{ honesty_badge(ev.honesty_label) }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-secondary">No file changes recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if total_pages > 1 %}
+      <div class="d-flex justify-content-between align-items-center mt-3">
+        <span class="small text-secondary">Page {{ page }} of {{ total_pages }}</span>
+        <div class="d-flex gap-2">
+          {% if page > 1 %}
+            <a class="btn btn-sw-outline btn-sm" href="{{ url_for('admin.monitoring', page=page-1) }}">Previous</a>
+          {% endif %}
+          {% if page < total_pages %}
+            <a class="btn btn-sw-outline btn-sm" href="{{ url_for('admin.monitoring', page=page+1) }}">Next</a>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

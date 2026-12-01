@@ -1,0 +1,14 @@
+{% macro honesty_badge(label) -%}
+  {% set norm = (label or 'Observed')|lower %}
+  <span class="sw-badge sw-badge-{{ norm }}">{{ label }}</span>
+{%- endmacro %}
+
+{% macro confidence_badge(level) -%}
+  {% set norm = (level or 'Low')|lower %}
+  <span class="sw-badge sw-badge-{{ norm }}">{{ level }} Confidence</span>
+{%- endmacro %}
+
+{% macro session_badge(status) -%}
+  {% set norm = (status or 'stopped')|lower %}
+  <span class="sw-badge sw-badge-{{ norm }}">{{ status|replace('_', ' ')|upper }}</span>
+{%- endmacro %}

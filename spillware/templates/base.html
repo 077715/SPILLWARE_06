@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>{% block title %}{{ app_name }}{% endblock %} — {{ app_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/spillware.css') }}">
+  {% block head_extra %}{% endblock %}
+</head>
+<body>
+{% if current_user and request.blueprint != 'auth' %}
+<div class="sw-shell">
+  <aside id="sw-sidebar" class="sw-sidebar" aria-label="Primary Navigation">
+    <a href="{{ url_for('auth.index') }}" class="sw-brand text-decoration-none">
+      <div class="sw-brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 100 112" width="22" height="24" xmlns="http://www.w3.org/2000/svg"><path d="M50 4C44 26 14 54 14 78c0 18 16 32 36 32s36-14 36-32C86 54 56 26 50 4z" fill="#fff" opacity=".95"/><rect x="33" y="45" width="34" height="44" rx="5" fill="#db2777" stroke="#fff" stroke-width="2"/><path d="M40 58h20M40 67h14" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>
+      </div>
+      <div>
+        <div class="sw-brand-title">SPILLWARE</div>
+        <div class="sw-brand-sub">File Safety &amp; Evidence</div>
+      </div>
+    </a>
+
+    <nav class="sw-nav">
+      {% if current_user.role == 'admin' %}
+        <a class="sw-nav-link {% if request.endpoint == 'admin.dashboard' %}active{% endif %}" href="{{ url_for('admin.dashboard') }}">
+          <span class="sw-nav-dot"></span> People &amp; Files
+        </a>
+        <a class="sw-nav-link {% if request.endpoint == 'admin.monitoring' %}active{% endif %}" href="{{ url_for('admin.monitoring') }}">
+          <span class="sw-nav-dot"></span> Live Watching
+        </a>
+        <a class="sw-nav-link {% if request.endpoint == 'admin.investigations' %}active{% endif %}" href="{{ url_for('admin.investigations') }}">
+          <span class="sw-nav-dot"></span> Timelines &amp; History
+        </a>
+        <a class="sw-nav-link {% if request.endpoint == 'admin.reports' %}active{% endif %}" href="{{ url_for('admin.reports') }}">
+          <span class="sw-nav-dot"></span> Saved Reports
+        </a>
+        <a class="sw-nav-link {% if request.endpoint == 'admin.audit' %}active{% endif %}" href="{{ url_for('admin.audit') }}">
+          <span class="sw-nav-dot"></span> Windows Audit Collector
+        </a>
+      {% else %}
+        <a class="sw-nav-link {% if request.endpoint == 'owner.dashboard' %}active{% endif %}" href="{{ url_for('owner.dashboard') }}">
+          <span class="sw-nav-dot"></span> My Files
+        </a>
+        <a class="sw-nav-link {% if request.endpoint == 'owner.monitoring' %}active{% endif %}" href="{{ url_for('owner.monitoring') }}">
+          <span class="sw-nav-dot"></span> Live Watching
+        </a>
+        <a class="sw-nav-link {% if request.endpoint == 'owner.investigation' %}active{% endif %}" href="{{ url_for('owner.investigation') }}">
+          <span class="sw-nav-dot"></span> File Timeline &amp; USB
+        </a>
+        <a class="sw-nav-link {% if request.endpoint == 'owner.ledger' %}active{% endif %}" href="{{ url_for('owner.ledger') }}">
+          <span class="sw-nav-dot"></span> History &amp; Clock Check
+        </a>
+        <a class="sw-nav-link {% if request.endpoint == 'owner.reports' %}active{% endif %}" href="{{ url_for('owner.reports') }}">
+          <span class="sw-nav-dot"></span> PDF &amp; HTML Reports
+        </a>
+        <a class="sw-nav-link {% if request.endpoint == 'owner.audit' %}active{% endif %}" href="{{ url_for('owner.audit') }}">
+          <span class="sw-nav-dot"></span> Windows Audit Collector
+        </a>
+      {% endif %}
+    </nav>
+
+    <div class="sw-sidebar-footer">
+      <div class="sw-user-chip">
+        <div class="fw-semibold text-truncate">{{ current_user.full_name }}</div>
+        <div class="small text-secondary d-flex justify-content-between align-items-center mt-1">
+          <span>@{{ current_user.username }}</span>
+          <span class="sw-badge {% if current_user.role == 'admin' %}sw-badge-confirmed{% else %}sw-badge-correlated{% endif %}">
+            {{ 'Admin' if current_user.role == 'admin' else 'File Owner' }}
+          </span>
+        </div>
+      </div>
+      <form method="post" action="{{ url_for('auth.logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sw-outline w-100 btn-sm">Sign Out</button>
+      </form>
+    </div>
+  </aside>
+
+  <div class="sw-main">
+    <header class="sw-topbar">
+      <div class="d-flex align-items-center gap-3">
+        <button id="sw-mobile-nav-toggle" type="button" class="btn btn-sw-outline btn-sm sw-mobile-toggle" aria-label="Toggle Menu">
+          Menu
+        </button>
+        <div>
+          <h1 class="sw-page-title">{% block page_title %}SPILLWARE{% endblock %}</h1>
+          <p class="sw-page-subtitle">{% block page_subtitle %}{{ app_subtitle }}{% endblock %}</p>
+        </div>
+      </div>
+      <div class="d-none d-md-flex align-items-center gap-2">
+        {% if current_user.role == 'owner' %}
+          <a href="{{ url_for('owner.investigation') }}" id="sw-owner-alert-pill" class="sw-badge sw-badge-observed text-decoration-none" title="Live file &amp; folder activity alerts">
+            Alerts: <span id="sw-owner-alert-count">0</span>
+          </a>
+        {% endif %}
+        {% block topbar_actions %}{% endblock %}
+      </div>
+    </header>
+
+    <main class="sw-content">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          {% for category, msg in messages %}
+            <div class="sw-alert sw-alert-{{ category }}" role="alert">{{ msg }}</div>
+          {% endfor %}
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% if current_user.role == 'owner' %}
+  <div id="sw-toast-stack" class="sw-toast-stack" data-owner-live-alerts="1" aria-live="polite"></div>
+{% endif %}
+{% else %}
+  {% block public_content %}{% endblock %}
+{% endif %}
+
+<script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/gsap.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/ScrollTrigger.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/motion-primitives.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

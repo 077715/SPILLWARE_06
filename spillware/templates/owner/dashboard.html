@@ -1,0 +1,398 @@
+{% extends "base.html" %}
+{% from "components/badges.html" import honesty_badge, session_badge %}
+{% block title %}My Files &amp; Watching{% endblock %}
+{% block page_title %}My Files &amp; Folders{% endblock %}
+{% block page_subtitle %}Pick the Windows files or folders you want SPILLWARE to watch, check USB drives, and create reports.{% endblock %}
+
+{% block topbar_actions %}
+  {% if is_monitoring_active %}
+    <span class="sw-badge sw-badge-active">WATCHING LIVE</span>
+    <form method="post" action="{{ url_for('owner.stop_monitoring') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ url_for('owner.dashboard') }}">
+      <button type="submit" class="btn btn-sw-outline btn-sm">Stop Watching</button>
+    </form>
+  {% else %}
+    <span class="sw-badge sw-badge-stopped">WATCHING STOPPED</span>
+    <form method="post" action="{{ url_for('owner.start_monitoring') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ url_for('owner.dashboard') }}">
+      <button type="submit" class="btn btn-sw-primary btn-sm" {% if not targets %}disabled{% endif %}>Start Watching</button>
+    </form>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+{% if targets and not is_monitoring_active %}
+<div class="sw-alert sw-alert-warning d-flex justify-content-between align-items-center flex-wrap gap-2 sw-animate-in">
+  <div>
+    <strong>Live file watching is currently STOPPED.</strong>
+    Click <strong>Start Watching</strong> to automatically record file edits, renames, deletes, and USB activity.
+  </div>
+  <div class="d-flex gap-2">
+    <form method="post" action="{{ url_for('owner.rescan_targets') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-sw-outline btn-sm">Check Changes Now</button>
+    </form>
+    <form method="post" action="{{ url_for('owner.start_monitoring') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ url_for('owner.dashboard') }}">
+      <button type="submit" class="btn btn-sw-primary btn-sm">Start Watching</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{% if recent_clock_alerts %}
+<div class="sw-alert sw-alert-danger d-flex justify-content-between align-items-center flex-wrap gap-2 sw-animate-in" role="alert">
+  <div>
+    <strong>CLOCK CHANGE ALERT:</strong> {{ recent_clock_alerts[0].explanation }}
+  </div>
+  <a href="{{ url_for('owner.ledger') }}" class="btn btn-sw-outline btn-sm">Inspect Clock Alerts</a>
+</div>
+{% endif %}
+
+{% if recent_alerts %}
+<div class="sw-panel mb-4 sw-animate-in" style="border-color: var(--sw-pink);">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+    <div class="d-flex align-items-center gap-2">
+      <span class="sw-badge sw-badge-confirmed">CHANGE ALERTS</span>
+      <strong class="small">Recent Changes Found Inside Your Watched Files &amp; Folders</strong>
+    </div>
+    <a href="{{ url_for('owner.investigation') }}" class="btn btn-sw-outline btn-sm">See Story Timeline</a>
+  </div>
+  <div class="d-flex flex-column gap-1">
+    {% for al in recent_alerts %}
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 small py-1 border-bottom border-secondary-subtle">
+      <div>
+        <span class="sw-badge {% if al.event_type == 'deleted' %}sw-badge-error{% elif al.event_type == 'modified' %}sw-badge-possible{% else %}sw-badge-correlated{% endif %} me-1">{{ al.event_type|upper }}</span>
+        <span class="mono">{{ al.file_path }}</span>
+      </div>
+      <span class="mono text-secondary">{{ al.wall_timestamp[:19] }} UTC</span>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<div class="sw-stat-strip sw-animate-in">
+  <div class="sw-stat-box">
+    <div class="sw-stat-label">Watched Items</div>
+    <div class="sw-stat-value">{{ targets|length }}</div>
+  </div>
+  <div class="sw-stat-box">
+    <div class="sw-stat-label">Watcher Status</div>
+    <div class="mt-2">
+      {% if is_monitoring_active %}
+        {{ session_badge('active') }}
+      {% elif latest_session %}
+        {{ session_badge(latest_session.status) }}
+      {% else %}
+        {{ session_badge('stopped') }}
+      {% endif %}
+    </div>
+  </div>
+  <div class="sw-stat-box" style="border-left-color: var(--sw-possible);">
+    <div class="sw-stat-label">Paused Time Gaps</div>
+    <div class="sw-stat-value" style="color: var(--sw-possible);">{{ open_gaps_count }}</div>
+  </div>
+  <div class="sw-stat-box" style="border-left-color: var(--sw-pink);">
+    <div class="sw-stat-label">Possible USB Copies</div>
+    <div class="sw-stat-value" style="color: var(--sw-pink);">{{ correlations_count }}</div>
+  </div>
+  <div class="sw-stat-box" style="border-left-color: var(--sw-observed);">
+    <div class="sw-stat-label">USB Drives Plugged In</div>
+    <div class="sw-stat-value" style="color: var(--sw-observed);">{{ connected_usb_drives|length }}</div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-4 sw-animate-in">
+    <div class="sw-panel mb-4">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Add File or Folder</h2>
+        <button type="button" id="open-fs-browser-btn" class="btn btn-sw-outline btn-sm">Browse Disk</button>
+      </div>
+      <form method="post" action="{{ url_for('owner.add_target') }}" data-loading-text="Saving Path...">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="mb-3">
+          <label class="form-label" for="target-type">What are you adding?</label>
+          <select id="target-type" name="target_type" class="form-select">
+            <option value="file">A Single File</option>
+            <option value="folder">A Whole Folder (including subfolders)</option>
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="target-path">Full Windows Path</label>
+          <input id="target-path" name="target_path" type="text" class="form-control mono" required placeholder="e.g. C:\Users\You\Documents\Payroll.xlsx">
+          <div class="form-text text-secondary">Click <strong>Browse Disk</strong> above to pick easily, or paste a Windows path.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="target-label">Nickname (optional)</label>
+          <input id="target-label" name="label" type="text" class="form-control" placeholder="e.g. Finance Folder">
+        </div>
+        <button type="submit" class="btn btn-sw-primary w-100">Start Watching This Item</button>
+      </form>
+    </div>
+
+    <!-- USB Detection & Requirements Card -->
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">USB Drive Check</h2>
+        <form method="post" action="{{ url_for('owner.scan_usb') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-sw-accent btn-sm">Scan USB Now</button>
+        </form>
+      </div>
+      <p class="small text-secondary mb-2">
+        Plug in a USB drive with a Windows drive letter (like <span class="mono">E:\</span>). SPILLWARE compares files on the USB drive against the digital IDs (SHA-256) of your watched files.
+      </p>
+      {% if connected_usb_drives %}
+        <ul class="list-unstyled mb-2 small">
+          {% for d in connected_usb_drives %}
+          <li class="p-2 rounded mb-1" style="background: var(--sw-bg-elevated); border: 1px solid var(--sw-border);">
+            <strong class="mono">{{ d.drive_letter }}</strong> ({{ d.volume_label }}) &mdash; {{ d.device_name }}
+          </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="small text-secondary p-2 rounded" style="background: var(--sw-bg-elevated); border: 1px solid var(--sw-border);">
+          No USB flash drive detected right now.
+        </div>
+      {% endif %}
+      {% if usb_notes %}
+        <div class="small text-secondary mt-2">{{ usb_notes|join(' ') }}</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-lg-8 sw-animate-in">
+    <div class="sw-panel mb-4">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Watched Files &amp; Folders</h2>
+        <div class="d-flex gap-2">
+          <a href="{{ url_for('owner.monitoring') }}" class="btn btn-sw-outline btn-sm">Live Watching</a>
+          <a href="{{ url_for('owner.reports') }}" class="btn btn-sw-primary btn-sm">Reports</a>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Digital ID (SHA-256)</th>
+              <th>Versions &amp; Changes</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in targets %}
+            <tr>
+              <td>
+                <div class="fw-semibold">{{ t.label or t.target_path }}</div>
+                <div class="mono text-secondary">{{ t.target_path }}</div>
+                <span class="sw-badge sw-badge-observed mt-1">{{ t.target_type|upper }}</span>
+              </td>
+              <td>
+                {% if t.latest_sha256 %}
+                  <span class="sw-sha-pill" data-full-hash="{{ t.latest_sha256 }}" title="{{ t.latest_sha256 }}">{{ t.latest_sha256[:10] }}...{{ t.latest_sha256[-4:] }}</span>
+                {% else %}
+                  <span class="small text-secondary">Waiting</span>
+                {% endif %}
+              </td>
+              <td>{{ t.version_count }} ver &middot; {{ t.event_count }} chg</td>
+              <td>
+                <div class="d-flex gap-2 flex-wrap">
+                  <a href="{{ url_for('owner.investigation', target_id=t.id) }}" class="btn btn-sw-primary btn-sm">View Timeline</a>
+                  <a href="{{ url_for('owner.reports') }}" class="btn btn-sw-outline btn-sm">Report</a>
+                  <form method="post" action="{{ url_for('owner.remove_target', target_id=t.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sw-outline btn-sm">Remove</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="4" class="text-secondary">You have not added any files or folders yet. Click <strong>Browse Disk</strong> on the left to pick one.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="sw-panel sw-spotlight">
+      <div class="sw-panel-header flex-wrap">
+        <div>
+          <h2 class="sw-panel-title">Recent File &amp; Folder Activity</h2>
+          <div class="small text-secondary mt-1">
+            Created: <strong>{{ event_breakdown.get('created', 0) }}</strong> &middot;
+            Edited: <strong>{{ event_breakdown.get('modified', 0) }}</strong> &middot;
+            Moved/Renamed: <strong>{{ event_breakdown.get('moved', 0) }}</strong> &middot;
+            Deleted: <strong>{{ event_breakdown.get('deleted', 0) }}</strong> &middot;
+            Initial Scans: <strong>{{ event_breakdown.get('baseline', 0) }}</strong>
+          </div>
+        </div>
+        <div class="d-flex gap-2">
+          <form method="post" action="{{ url_for('owner.rescan_targets') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-sw-outline btn-sm" {% if not targets %}disabled{% endif %}>Check Changes Now</button>
+          </form>
+          <a href="{{ url_for('owner.investigation') }}" class="btn btn-sw-outline btn-sm">Full Timeline</a>
+        </div>
+      </div>
+      {% if event_breakdown %}
+        <div id="owner-activity-chart" class="sw-echarts-box mb-3" style="height: 200px; min-height: 200px;"></div>
+        <script id="owner-activity-data" type="application/json">{{ event_breakdown|tojson }}</script>
+      {% endif %}
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead>
+            <tr><th>When (UTC)</th><th>Change</th><th>File / Folder</th><th>Details</th><th>Certainty</th></tr>
+          </thead>
+          <tbody>
+            {% for ev in recent_events %}
+            <tr>
+              <td class="mono">{{ ev.wall_timestamp[:19] }}</td>
+              <td><strong>{{ ev.event_type }}</strong></td>
+              <td class="mono">{{ ev.file_path }}{% if ev.dest_path %} &rarr; {{ ev.dest_path }}{% endif %}</td>
+              <td class="small">{{ ev.details or '—' }}</td>
+              <td>{{ honesty_badge(ev.honesty_label) }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-secondary">No events recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Local File/Folder Browser Modal -->
+<div class="modal fade" id="fsBrowserModal" tabindex="-1" aria-labelledby="fsBrowserLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="fsBrowserLabel">Select File or Folder to Monitor</h5>
+        <button type="button" class="btn-close btn-close-white-custom" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="fs-shortcuts" class="d-flex flex-wrap gap-2 mb-3"></div>
+        <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+          <div id="fs-current-path" class="mono small text-secondary text-truncate">Drives</div>
+          <div class="d-flex gap-2">
+            <button type="button" id="fs-up-btn" class="btn btn-sw-outline btn-sm">Up</button>
+            <button type="button" id="fs-select-folder-btn" class="btn btn-sw-primary btn-sm" disabled>Select Current Folder</button>
+          </div>
+        </div>
+        <div id="fs-entries" class="list-group" style="max-height: 320px; overflow-y: auto;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/echarts-forensics.js') }}"></script>
+<script>
+(function () {
+  var openBtn = document.getElementById("open-fs-browser-btn");
+  var modalEl = document.getElementById("fsBrowserModal");
+  if (!openBtn || !modalEl || typeof window.bootstrap === "undefined") return;
+
+  var modal = new window.bootstrap.Modal(modalEl);
+  var shortcutsEl = document.getElementById("fs-shortcuts");
+  var entriesEl = document.getElementById("fs-entries");
+  var currentPathEl = document.getElementById("fs-current-path");
+  var upBtn = document.getElementById("fs-up-btn");
+  var selectFolderBtn = document.getElementById("fs-select-folder-btn");
+  var pathInput = document.getElementById("target-path");
+  var typeSelect = document.getElementById("target-type");
+
+  var state = { currentPath: "", parentPath: "" };
+
+  async function loadPath(pathStr) {
+    entriesEl.innerHTML = '<div class="p-3 small text-secondary">Loading...</div>';
+    var url = "/api/fs/browse" + (pathStr ? "?path=" + encodeURIComponent(pathStr) : "");
+    var resp = await fetch(url);
+    var data = await resp.json();
+    if (!resp.ok) {
+      entriesEl.innerHTML = '<div class="p-3 small text-danger">' + (data.error || "Unable to browse") + "</div>";
+      return;
+    }
+    state.currentPath = data.current_path || "";
+    state.parentPath = data.parent_path || "";
+    currentPathEl.textContent = state.currentPath || "Available Drives";
+    upBtn.disabled = !state.currentPath;
+    selectFolderBtn.disabled = !state.currentPath;
+
+    shortcutsEl.innerHTML = "";
+    (data.shortcuts || []).forEach(function (sc) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-sw-outline btn-sm";
+      b.textContent = sc.name;
+      b.addEventListener("click", function () { loadPath(sc.path); });
+      shortcutsEl.appendChild(b);
+    });
+
+    entriesEl.innerHTML = "";
+    if (!data.entries || data.entries.length === 0) {
+      entriesEl.innerHTML = '<div class="p-3 small text-secondary">Folder is empty.</div>';
+      return;
+    }
+    data.entries.forEach(function (item) {
+      var row = document.createElement("div");
+      row.className = "d-flex justify-content-between align-items-center p-2 border-bottom";
+      row.style.borderColor = "var(--sw-border)";
+      var label = document.createElement("button");
+      label.type = "button";
+      label.className = "btn btn-link text-start p-0 text-decoration-none flex-grow-1";
+      label.style.color = item.is_dir ? "var(--sw-pink)" : "var(--sw-text)";
+      label.textContent = (item.is_dir ? "[DIR] " : "[FILE] ") + item.name;
+      label.addEventListener("click", function () {
+        if (item.is_dir) {
+          loadPath(item.path);
+        } else {
+          pathInput.value = item.path;
+          typeSelect.value = "file";
+          modal.hide();
+        }
+      });
+      row.appendChild(label);
+
+      var pickBtn = document.createElement("button");
+      pickBtn.type = "button";
+      pickBtn.className = "btn btn-sw-outline btn-sm ms-2";
+      pickBtn.textContent = item.is_dir ? "Use Folder" : "Select";
+      pickBtn.addEventListener("click", function () {
+        pathInput.value = item.path;
+        typeSelect.value = item.is_dir ? "folder" : "file";
+        modal.hide();
+      });
+      row.appendChild(pickBtn);
+      entriesEl.appendChild(row);
+    });
+  }
+
+  openBtn.addEventListener("click", function () {
+    loadPath("");
+    modal.show();
+  });
+  upBtn.addEventListener("click", function () {
+    loadPath(state.parentPath);
+  });
+  selectFolderBtn.addEventListener("click", function () {
+    if (state.currentPath) {
+      pathInput.value = state.currentPath;
+      typeSelect.value = "folder";
+      modal.hide();
+    }
+  });
+})();
+</script>
+{% endblock %}

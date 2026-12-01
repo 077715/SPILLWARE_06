@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}Saved History &amp; Clock Check{% endblock %}
+{% block page_title %}Saved History &amp; Clock Check{% endblock %}
+{% block page_subtitle %}Check that saved records have not been altered and see if your Windows clock jumped or drifted.{% endblock %}
+
+{% block content %}
+<div class="sw-alert {% if verification.valid %}sw-alert-success{% else %}sw-alert-danger{% endif %} sw-animate-in">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+      <strong>History Integrity Check:</strong>
+      {% if verification.valid %}
+        OK — All {{ verification.verified_records }}/{{ verification.total_records }} saved records match across {{ verification.checkpoint_count }} checkpoint(s).
+      {% else %}
+        WARNING — {{ verification.tampered_or_broken_count }} problem(s) and {{ verification.checkpoint_failures }} checkpoint mismatch(es) found.
+      {% endif %}
+      <div class="small mt-1">{{ verification.nature_note }}</div>
+      <div class="mono small mt-1">Latest Chain ID: <span data-sw-scramble>{{ verification.head_chain_hash }}</span></div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap align-items-center">
+      <button type="button" id="api-verify-ledger-btn" class="btn btn-sw-outline btn-sm">Check Again</button>
+      <form method="post" action="{{ url_for('owner.ledger_checkpoint') }}" class="d-flex gap-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="text" name="note" class="form-control form-control-sm" style="width: 190px;" placeholder="Optional note...">
+        <button type="submit" class="btn btn-sw-primary btn-sm">Save Checkpoint</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% if verification.issues %}
+<div class="sw-panel mb-4" style="border-color: var(--sw-danger);">
+  <h2 class="sw-panel-title text-danger mb-2">History Problems Found</h2>
+  <ul class="mb-0 small">
+    {% for iss in verification.issues %}
+      <li>Record #{{ iss.seq_num }} ({{ iss.record_type }}): {{ iss.reasons|join('; ') }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-lg-7 sw-animate-in">
+    <div class="sw-panel mb-4">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Chained History Records</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead>
+            <tr><th>#</th><th>Action</th><th>Time (UTC)</th><th>Chain ID</th></tr>
+          </thead>
+          <tbody>
+            {% for e in entries %}
+            <tr>
+              <td>#{{ e.seq_num }}</td>
+              <td>{{ e.record_type }}</td>
+              <td class="mono">{{ e.wall_timestamp[:19] }}</td>
+              <td class="mono" data-sw-scramble>{{ e.chain_hash[:24] }}...</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-secondary">No history records saved yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Saved Checkpoints</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead><tr><th>#</th><th>Up To Record</th><th>Status</th><th>Saved On (UTC)</th><th>Note</th></tr></thead>
+          <tbody>
+            {% for cp in verification.checkpoints %}
+            <tr>
+              <td>#{{ cp.checkpoint_seq }}</td>
+              <td>#{{ cp.last_ledger_seq }}</td>
+              <td>
+                {% if cp.valid %}
+                  <span class="sw-badge sw-badge-active">VALID</span>
+                {% else %}
+                  <span class="sw-badge sw-badge-error">MISMATCH</span>
+                {% endif %}
+              </td>
+              <td class="mono">{{ cp.created_at[:19] }}</td>
+              <td class="small">{{ cp.note }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-secondary">No checkpoints saved yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5 sw-animate-in">
+    <div class="sw-panel sw-spotlight">
+      <div class="sw-panel-header">
+        <div>
+          <h2 class="sw-panel-title">Windows Clock Checks</h2>
+          <div class="small text-secondary">Normal checks are not saved &mdash; only suspicious clock jumps or changes are recorded.</div>
+        </div>
+        <form method="post" action="{{ url_for('owner.run_time_check') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-sw-outline btn-sm">Check Clock Now</button>
+        </form>
+      </div>
+      {% if time_checks %}
+        <div class="sw-alert sw-alert-danger small mb-3" role="alert">
+          <strong>CLOCK CHANGE ALERT:</strong> {{ time_checks|length }} suspicious Windows clock change(s) detected and saved!
+          <div class="mt-1">{{ time_checks[0].explanation }}</div>
+        </div>
+        <div id="time-drift-chart" class="sw-echarts-box mb-3" style="height: 210px; min-height: 210px;"></div>
+        <script id="time-drift-data" type="application/json">{{ time_checks|tojson }}</script>
+      {% endif %}
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead><tr><th>Time (UTC)</th><th>Drift</th><th>Alert</th><th>Suspicious Clue</th></tr></thead>
+          <tbody>
+            {% for tc in time_checks %}
+            <tr>
+              <td class="mono">{{ tc.recorded_at[:19] }}</td>
+              <td class="mono">{{ tc.drift_sec }}s</td>
+              <td><span class="sw-badge sw-badge-error">{{ tc.severity|upper }}</span></td>
+              <td class="small">{{ tc.explanation }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-secondary">No suspicious Windows clock changes detected. Normal clock checks are skipped so this list stays clean.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/echarts-forensics.js') }}"></script>
+<script>
+(function () {
+  var btn = document.getElementById("api-verify-ledger-btn");
+  if (!btn || !window.SpillwareAPI) return;
+  btn.addEventListener("click", async function () {
+    btn.disabled = true;
+    var orig = btn.textContent;
+    btn.textContent = "Verifying...";
+    try {
+      var res = await window.SpillwareAPI.postJson("/api/ledger/verify", {});
+      btn.textContent = res.valid
+        ? "Verified (" + res.verified_records + "/" + res.total_records + ")"
+        : "Tamper Detected!";
+    } catch (_err) {
+      btn.textContent = "Verify Failed";
+    } finally {
+      window.setTimeout(function () { btn.textContent = orig; btn.disabled = false; }, 3200);
+    }
+  });
+})();
+</script>
+{% endblock %}

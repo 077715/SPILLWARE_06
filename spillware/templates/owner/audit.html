@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% from "components/badges.html" import honesty_badge %}
+{% block title %}Windows Audit Collector{% endblock %}
+{% block page_title %}Windows Audit Collector{% endblock %}
+{% block page_subtitle %}See which Windows user account and program (like EXCEL.EXE or WINWORD.EXE) accessed your watched files, linked into your Investigation timeline.{% endblock %}
+
+{% block topbar_actions %}
+  <form method="post" action="{{ url_for('owner.collect_audit') }}" data-loading-text="Collecting Logs...">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-sw-primary btn-sm">Collect Windows Logs Now</button>
+  </form>
+{% endblock %}
+
+{% block content %}
+<div class="sw-stat-strip sw-animate-in">
+  <div class="sw-stat-box">
+    <div class="sw-stat-label">Collected Events</div>
+    <div class="sw-stat-value">{{ audit.total_stored }}</div>
+  </div>
+  <div class="sw-stat-box" style="border-left-color: var(--sw-pink);">
+    <div class="sw-stat-label">File Access Events</div>
+    <div class="sw-stat-value" style="color: var(--sw-pink);">{{ audit.category_counts.get('file_access', 0) }}</div>
+  </div>
+  <div class="sw-stat-box" style="border-left-color: var(--sw-observed);">
+    <div class="sw-stat-label">USB &amp; Hardware</div>
+    <div class="sw-stat-value" style="color: var(--sw-observed);">{{ audit.category_counts.get('usb_pnp', 0) }}</div>
+  </div>
+  <div class="sw-stat-box" style="border-left-color: var(--sw-possible);">
+    <div class="sw-stat-label">Clock &amp; Power</div>
+    <div class="sw-stat-value" style="color: var(--sw-possible);">{{ audit.category_counts.get('clock_power', 0) }}</div>
+  </div>
+</div>
+
+<div class="sw-alert {% if audit.audit_policy.status == 'enabled' %}sw-alert-success{% elif audit.audit_policy.status == 'restricted' %}sw-alert-warning{% else %}sw-alert-info{% endif %} sw-animate-in">
+  <div><strong>Windows File Tracking &amp; Permissions:</strong> {{ audit.audit_policy.note }}</div>
+  {% if audit.audit_policy.status != 'enabled' %}
+  <details class="small mt-1">
+    <summary style="cursor: pointer; color: var(--sw-pink-deep); font-weight: 600;">How to see which app (like EXCEL.EXE) opened your files</summary>
+    <div class="mt-1">
+      1. Right-click SPILLWARE / your terminal and choose <strong>Run as administrator</strong>.<br>
+      2. Turn on Windows File Auditing (<span class="mono">auditpol /set /subcategory:"File System" /success:enable</span>).<br>
+      3. Right-click your watched folder &rarr; <strong>Properties &rarr; Security &rarr; Advanced &rarr; Auditing</strong> and enable tracking for Users.
+    </div>
+  </details>
+  {% endif %}
+  {% if audit.latest_run %}
+    <div class="small mt-1">Last checked: <span class="mono">{{ audit.latest_run.collected_at[:19].replace('T', ' ') }} UTC</span> ({{ audit.latest_run.total_collected }} new item(s) saved).</div>
+  {% endif %}
+</div>
+
+{% if audit.channel_statuses %}
+<div class="row g-3 mb-4 sw-animate-in">
+  {% for ch in audit.channel_statuses %}
+  <div class="col-md-6 col-xl-3">
+    <div class="sw-panel h-100 py-3 px-3">
+      <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
+        <strong class="small">{{ ch.label }}</strong>
+        {% if ch.status == 'ok' %}
+          <span class="sw-badge sw-badge-active">WORKING ({{ ch.count }})</span>
+        {% elif ch.status == 'restricted' %}
+          <span class="sw-badge sw-badge-pending">NEEDS ADMIN</span>
+        {% else %}
+          <span class="sw-badge sw-badge-stopped">{{ ch.status|upper }}</span>
+        {% endif %}
+      </div>
+      <div class="small text-secondary">{{ ch.note }}</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="sw-panel sw-animate-in">
+  <div class="sw-panel-header flex-wrap">
+    <div>
+      <h2 class="sw-panel-title">Windows Audit Evidence Table ({{ audit.events|length }})</h2>
+      <div class="small text-secondary">Items matching your watched files also show up in your <a href="{{ url_for('owner.investigation') }}">File Timeline &amp; USB</a> page.</div>
+    </div>
+    <form method="get" action="{{ url_for('owner.audit') }}" class="d-flex gap-2 flex-wrap">
+      <input type="search" name="q" value="{{ q }}" class="form-control form-control-sm" style="width: 190px;" placeholder="Search user, app, or file...">
+      <select name="category" class="form-select form-select-sm" style="width: 165px;">
+        <option value="all" {% if category_filter == 'all' %}selected{% endif %}>All Activity</option>
+        <option value="file_access" {% if category_filter == 'file_access' %}selected{% endif %}>File Opens &amp; Edits</option>
+        <option value="usb_pnp" {% if category_filter == 'usb_pnp' %}selected{% endif %}>USB &amp; Devices</option>
+        <option value="clock_power" {% if category_filter == 'clock_power' %}selected{% endif %}>Clock &amp; Sleep/Power</option>
+        <option value="logon_session" {% if category_filter == 'logon_session' %}selected{% endif %}>Windows Sign-Ins</option>
+        <option value="system_app" {% if category_filter == 'system_app' %}selected{% endif %}>Apps &amp; Background</option>
+      </select>
+      <button type="submit" class="btn btn-sw-outline btn-sm">Filter</button>
+    </form>
+  </div>
+
+  <div class="table-responsive">
+    <table class="sw-table">
+      <thead>
+        <tr>
+          <th>Username</th>
+          <th>Process Name</th>
+          <th>File Name</th>
+          <th>Activity</th>
+          <th>Date &amp; Time</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ev in audit.events %}
+        <tr>
+          <td>
+            <div class="fw-semibold small">{{ ev.username_display }}</div>
+          </td>
+          <td>
+            <span class="mono small" title="{{ ev.process_name or ev.provider }}">{{ ev.process_short }}</span>
+          </td>
+          <td>
+            <div class="fw-semibold small">{{ ev.file_name }}</div>
+            {% if ev.object_path %}
+              <div class="mono small text-secondary">{{ ev.object_path }}</div>
+            {% endif %}
+          </td>
+          <td>
+            <div class="small">{{ ev.activity_display }}</div>
+            <div class="small text-secondary mt-1">
+              {{ honesty_badge(ev.honesty_label) }}
+              <span class="ms-1">{{ ev.plain_certainty }}</span>
+            </div>
+          </td>
+          <td class="mono small">{{ ev.datetime_display }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5" class="text-secondary">No Windows audit evidence collected yet. Click <strong>Collect Windows Logs Now</strong> above.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

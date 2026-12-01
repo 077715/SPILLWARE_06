@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+{% from "components/badges.html" import honesty_badge, confidence_badge %}
+{% block title %}File Timeline &amp; USB Clues{% endblock %}
+{% block page_title %}File Story Timeline &amp; USB Clues{% endblock %}
+{% block page_subtitle %}See every file change in order, compare file versions by digital ID (SHA-256), and inspect possible USB copies.{% endblock %}
+
+{% block topbar_actions %}
+  <form method="post" action="{{ url_for('owner.scan_usb') }}" data-loading-text="Checking USB...">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-sw-accent btn-sm">Scan USB Drives Now</button>
+  </form>
+{% endblock %}
+
+{% block content %}
+<div class="sw-panel mb-4 sw-animate-in">
+  <form method="get" action="{{ url_for('owner.investigation') }}" class="row g-3 align-items-end">
+    <div class="col-md-6">
+      <label class="form-label" for="inv-target-select">Watched File or Folder</label>
+      <select id="inv-target-select" name="target_id" class="form-select">
+        {% for t in targets %}
+          <option value="{{ t.id }}" {% if t.id == target_id %}selected{% endif %}>
+            [{{ t.target_type|upper }}] {{ t.target_path }}{% if not t.is_active %} (archived){% endif %}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label" for="inv-label-filter">Filter by Certainty</label>
+      <select id="inv-label-filter" name="label" class="form-select">
+        <option value="all" {% if label_filter == 'all' %}selected{% endif %}>All Records</option>
+        <option value="Observed" {% if label_filter == 'Observed' %}selected{% endif %}>Observed Only</option>
+        <option value="Correlated" {% if label_filter == 'Correlated' %}selected{% endif %}>Correlated Only</option>
+        <option value="Possible" {% if label_filter == 'Possible' %}selected{% endif %}>Possible Only</option>
+        <option value="Confirmed" {% if label_filter == 'Confirmed' %}selected{% endif %}>Confirmed Only</option>
+      </select>
+    </div>
+    <div class="col-md-3">
+      <button type="submit" class="btn btn-sw-primary w-100">Update View</button>
+    </div>
+  </form>
+</div>
+
+{% if not targets %}
+<div class="sw-panel text-center py-5">
+  <p class="text-secondary mb-3">You have not added any files or folders to watch yet.</p>
+  <a href="{{ url_for('owner.dashboard') }}" class="btn btn-sw-primary">Add File or Folder</a>
+</div>
+{% else %}
+<div class="row g-4">
+  <!-- Left: LeakPath Timeline & CopyTrace -->
+  <div class="col-lg-6 sw-animate-in">
+    <div class="sw-panel mb-4">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Step-by-Step File Timeline</h2>
+        <span class="small text-secondary">{{ timeline|length }} steps</span>
+      </div>
+      {% if timeline %}
+        <div id="leakpath-echarts" class="sw-echarts-box mb-3" style="height: 220px; min-height: 220px;"></div>
+        <script id="leakpath-echarts-data" type="application/json">{{ timeline|tojson }}</script>
+        <div class="sw-timeline" style="max-height: 360px; overflow-y: auto;">
+          {% for item in timeline %}
+          <div class="sw-timeline-item" data-label="{{ item.honesty_label }}">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <strong class="small">{{ item.title }}</strong>
+              {{ honesty_badge(item.honesty_label) }}
+            </div>
+            <div class="small text-secondary mono mb-1">{{ item.timestamp[:19] }} UTC &middot; {{ item.module }}</div>
+            <div class="small">{{ item.summary }}</div>
+            {% if item.sha256_before %}
+              <div class="mt-1"><span class="small text-secondary">Before:</span> <span class="sw-sha-pill" data-full-hash="{{ item.sha256_before }}" title="{{ item.sha256_before }} (click to copy)">{{ item.sha256_before[:10] }}...{{ item.sha256_before[-4:] }}</span></div>
+            {% endif %}
+            {% if item.sha256_after %}
+              <div class="mt-1"><span class="small text-secondary">After:</span> <span class="sw-sha-pill" data-full-hash="{{ item.sha256_after }}" title="{{ item.sha256_after }} (click to copy)">{{ item.sha256_after[:10] }}...{{ item.sha256_after[-4:] }}</span></div>
+            {% endif %}
+            {% if item.details %}
+              <div class="small text-secondary mt-1">{{ item.details }}</div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="p-3 text-secondary">No events match this file or filter yet.</div>
+      {% endif %}
+    </div>
+
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">USB Copy Clues &amp; Confidence</h2>
+      </div>
+      {% for c in correlations %}
+      <div class="p-3 rounded mb-3" style="background: var(--sw-bg-elevated); border: 1px solid var(--sw-border);">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+          <div class="d-flex gap-2">
+            {{ honesty_badge(c.honesty_label) }}
+            {{ confidence_badge(c.confidence_level) }}
+          </div>
+          <span class="mono small text-secondary">{{ c.detected_at[:19] }} UTC</span>
+        </div>
+        <div class="small"><strong>Original File:</strong> <span class="mono">{{ c.source_file_path }}</span></div>
+        <div class="small"><strong>USB File:</strong> <span class="mono">{{ c.dest_file_path or 'N/A' }}</span></div>
+        <div class="small mt-1">
+          <strong>Digital ID Match:</strong>
+          <span style="color: {{ 'var(--sw-pink)' if c.hash_match else 'var(--sw-text-muted)' }}; font-weight: 600;">
+            {{ 'SAME SHA-256 ID' if c.hash_match else 'NO MATCH' }}
+          </span>
+          {% if c.process_name %} &middot; Program: <span class="mono">{{ c.process_name }} (PID {{ c.process_pid }})</span>{% endif %}
+        </div>
+        <div class="small mt-2">{{ c.confidence_explanation }}</div>
+        <div class="small text-secondary mt-1"><em>Note on limits:</em> {{ c.limitations }}</div>
+      </div>
+      {% else %}
+      <div class="text-secondary small">
+        No USB copy clues found for this item yet. Plug in a USB drive while watching is active or click "Scan USB Drives Now".
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Right: Incident Graph, ECharts Breakdown & SHA-256 Versions -->
+  <div class="col-lg-6 sw-animate-in">
+    <div class="sw-panel sw-spotlight mb-4">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Connection Map (Files &amp; USB Drives)</h2>
+        {% if graph_data.has_data %}
+        <div class="sw-pill-tabs" style="padding: 2px;">
+          <button type="button" id="graph-mode-2d" class="sw-pill-tab active" style="padding: 4px 10px; font-size: 0.76rem;">2D Map</button>
+          <button type="button" id="graph-mode-3d" class="sw-pill-tab" style="padding: 4px 10px; font-size: 0.76rem;">3D View</button>
+        </div>
+        {% endif %}
+      </div>
+      {% if graph_data.has_data %}
+        <div class="d-flex flex-wrap gap-2 mb-2 small text-secondary">
+          <span class="sw-badge sw-badge-correlated">Owner &rarr; File</span>
+          <span class="sw-badge sw-badge-observed">{{ graph_data.stats.events }} Change(s)</span>
+          <span class="sw-badge sw-badge-possible">{{ graph_data.stats.usb_devices }} USB</span>
+          <span class="sw-badge sw-badge-confirmed">{{ graph_data.stats.correlations }} USB Clue(s)</span>
+        </div>
+        <div id="incident-graph-canvas"></div>
+        <canvas id="incident-graph-3d-canvas" class="d-none" style="width:100%; height:280px; background:var(--sw-bg-elevated); border:1px solid var(--sw-border); border-radius:var(--sw-radius-sm);"></canvas>
+        <div class="small text-secondary mt-2">
+          {{ graph_data.stats.nodes }} items &middot; {{ graph_data.stats.edges }} links from saved records
+        </div>
+        <script id="incident-graph-data" type="application/json">{{ graph_data|tojson }}</script>
+      {% else %}
+        <div class="p-4 text-center text-secondary">
+          The map appears once file changes or USB drives are recorded for this item.
+        </div>
+      {% endif %}
+    </div>
+
+    {% if event_counts %}
+    <div class="sw-panel sw-spotlight mb-4">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Types of File Changes</h2>
+      </div>
+      <div id="event-breakdown-chart" class="sw-echarts-box" style="height: 240px; min-height: 240px;"></div>
+      <script id="event-breakdown-data" type="application/json">{{ event_counts|tojson }}</script>
+    </div>
+    {% endif %}
+
+    <div class="sw-panel mb-4">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">File Versions &amp; Digital IDs (SHA-256)</h2>
+        <span class="small text-secondary">{{ integrity_summary.total_files }} file(s)</span>
+      </div>
+      {% if integrity_summary.grouped_files %}
+        <div class="d-flex flex-wrap gap-2 mb-3 small">
+          <span class="sw-badge sw-badge-observed">{{ integrity_summary.total_files }} Files Hashed</span>
+          <span class="sw-badge sw-badge-possible">{{ integrity_summary.modified_files }} Changed</span>
+          <span class="sw-badge sw-badge-active">{{ integrity_summary.unchanged_files }} Unchanged</span>
+        </div>
+        <div class="sw-compact-scroll">
+          {% for gf in integrity_summary.grouped_files %}
+          <details class="sw-integrity-file" {% if loop.index <= 2 and (gf.versions|length > 1) %}open{% endif %}>
+            <summary>
+              <div>
+                <strong class="small" title="{{ gf.file_path }}">{{ gf.file_name }}</strong>
+                {% if gf.versions|length > 1 or gf.latest.change_type != 'baseline' %}
+                  <span class="sw-badge sw-badge-possible ms-1">{{ gf.versions|length }} ver ({{ gf.latest.change_type }})</span>
+                {% else %}
+                  <span class="sw-badge sw-badge-active ms-1">v1 Baseline OK</span>
+                {% endif %}
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <span class="sw-sha-pill" data-full-hash="{{ gf.latest.sha256_hash }}" title="{{ gf.latest.sha256_hash }} (click to copy)">
+                  {{ gf.latest.sha256_hash[:10] }}...{{ gf.latest.sha256_hash[-4:] }}
+                </span>
+                <span class="small text-secondary">{{ gf.latest.file_size }} B</span>
+              </div>
+            </summary>
+            <div class="mt-2 pt-2 border-top border-secondary-subtle">
+              <div class="mono small text-secondary mb-1">{{ gf.file_path }}</div>
+              {% for v in gf.versions %}
+              <div class="d-flex justify-content-between align-items-center small py-1">
+                <span><strong>v{{ v.version_num }}</strong> &middot; {{ v.change_type }} ({{ v.file_size }} B)</span>
+                <div class="d-flex align-items-center gap-2">
+                  <span class="sw-sha-pill" data-full-hash="{{ v.sha256_hash }}" title="{{ v.sha256_hash }}">{{ v.sha256_hash[:10] }}...{{ v.sha256_hash[-4:] }}</span>
+                  <span class="mono text-secondary">{{ v.captured_at[11:19] }}</span>
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+          </details>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="text-secondary small">No SHA-256 versions captured yet.</div>
+      {% endif %}
+
+      {% if versions|length >= 2 %}
+      <form method="get" action="{{ url_for('owner.investigation') }}" class="row g-2 align-items-end mt-2 pt-2 border-top border-secondary-subtle">
+        <input type="hidden" name="target_id" value="{{ target_id }}">
+        <div class="col-4">
+          <label class="form-label small">Version A</label>
+          <select name="version_a" class="form-select form-select-sm">
+            {% for v in versions %}
+              <option value="{{ v.id }}">v{{ v.version_num }} &middot; {{ v.file_path.split('\\')[-1] }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-4">
+          <label class="form-label small">Version B</label>
+          <select name="version_b" class="form-select form-select-sm">
+            {% for v in versions %}
+              <option value="{{ v.id }}" {% if loop.index == 2 %}selected{% endif %}>v{{ v.version_num }} &middot; {{ v.file_path.split('\\')[-1] }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-4">
+          <button type="submit" class="btn btn-sw-outline btn-sm w-100">Compare</button>
+        </div>
+      </form>
+      {% if version_diff %}
+      <div class="sw-alert {% if version_diff.hash_identical %}sw-alert-success{% else %}sw-alert-warning{% endif %} mt-2 mb-0 small">
+        <strong>v{{ version_diff.version_a.version_num }} vs v{{ version_diff.version_b.version_num }}:</strong>
+        {{ 'Identical SHA-256' if version_diff.hash_identical else 'Hash Changed' }} ({{ version_diff.size_delta_bytes }} B delta)
+      </div>
+      {% endif %}
+      {% endif %}
+    </div>
+
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">USB Storage Devices (Module 8)</h2>
+      </div>
+      <div class="table-responsive sw-compact-scroll" style="max-height: 185px;">
+        <table class="sw-table">
+          <thead><tr><th>Drive</th><th>Device</th><th>Connected (UTC)</th></tr></thead>
+          <tbody>
+            {% for u in usb_devices %}
+            <tr>
+              <td class="mono">{{ u.drive_letter }}</td>
+              <td class="small">{{ u.device_name }} <span class="text-secondary">({{ u.detection_source }})</span></td>
+              <td class="mono small">{{ u.connected_at[:19] }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-secondary">No removable USB devices detected for this owner.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/three.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/echarts-forensics.js') }}"></script>
+{% endblock %}

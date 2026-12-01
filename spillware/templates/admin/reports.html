@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Admin — Saved Reports{% endblock %}
+{% block page_title %}Saved Investigation Reports{% endblock %}
+{% block page_subtitle %}View reports created by File Owners and download PDF or HTML copies.{% endblock %}
+
+{% block content %}
+<div class="sw-panel sw-animate-in">
+  <div class="sw-panel-header">
+    <h2 class="sw-panel-title">All Saved Reports</h2>
+    <span class="small text-secondary">Created directly from recorded file &amp; USB history</span>
+  </div>
+  <div class="table-responsive">
+    <table class="sw-table">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>File Owner</th>
+          <th>Watched File / Folder</th>
+          <th>Format</th>
+          <th>Status</th>
+          <th>Created On (UTC)</th>
+          <th>Download</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in reports %}
+        <tr>
+          <td>#{{ r.id }}</td>
+          <td>{{ r.owner_full_name }} (@{{ r.owner_username }})</td>
+          <td class="mono">{{ r.file_path }}</td>
+          <td>{{ r.report_format|upper }}</td>
+          <td>
+            {% if r.status == 'generated' %}
+              <span class="sw-badge sw-badge-active">GENERATED</span>
+            {% elif r.status == 'failed' %}
+              <span class="sw-badge sw-badge-error">FAILED</span>
+            {% else %}
+              <span class="sw-badge sw-badge-possible">{{ r.status|upper }}</span>
+            {% endif %}
+          </td>
+          <td class="mono">{{ r.requested_at[:19] }}</td>
+          <td class="d-flex gap-2">
+            {% if r.status == 'generated' %}
+              {% if r.pdf_filename %}
+                <a class="btn btn-sw-primary btn-sm" href="{{ url_for('admin.download_report', report_id=r.id, fmt='pdf') }}">PDF</a>
+              {% endif %}
+              {% if r.html_filename %}
+                <a class="btn btn-sw-outline btn-sm" href="{{ url_for('admin.download_report', report_id=r.id, fmt='html') }}">HTML</a>
+              {% endif %}
+            {% else %}
+              <span class="small text-secondary">{{ r.error_message or 'Unavailable' }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-secondary">No investigation reports have been requested yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

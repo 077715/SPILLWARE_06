@@ -1,0 +1,1183 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SPILLWARE: When data spill, we tell you the story</title>
+<style>
+@font-face{font-family:'Space Grotesk';src:url("{{ url_for('static', filename='fonts/space-grotesk-500.woff2') }}") format('woff2');font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:'Space Grotesk';src:url("{{ url_for('static', filename='fonts/space-grotesk-700.woff2') }}") format('woff2');font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:'Inter';src:url("{{ url_for('static', filename='fonts/inter-400.woff2') }}") format('woff2');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:'Inter';src:url("{{ url_for('static', filename='fonts/inter-500.woff2') }}") format('woff2');font-weight:500;font-style:normal;font-display:swap}
+@font-face{font-family:'Inter';src:url("{{ url_for('static', filename='fonts/inter-600.woff2') }}") format('woff2');font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url("{{ url_for('static', filename='fonts/jetbrains-mono-400.woff2') }}") format('woff2');font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url("{{ url_for('static', filename='fonts/jetbrains-mono-500.woff2') }}") format('woff2');font-weight:500;font-style:normal;font-display:swap}
+:root{color-scheme:light;--bg:#fffbfd;--sf:#ffffff;--sf2:#fff2f7;--ln:#f0d4e2;--tx:#231120;--mu:#6e5266;--vi:#db2777;--pk:#ec4899;--li:#be185d;--ok:#15803d;--cy:#0284c7;--or:#d97706;--rd:#dc2626}
+*{box-sizing:border-box}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--tx);font:400 15.5px/1.6 Inter,system-ui,-apple-system,sans-serif;overflow-x:hidden}
+h1,h2,h3{font-family:'Space Grotesk',Inter,system-ui,sans-serif;letter-spacing:-.02em;margin:0;line-height:1.08;color:var(--tx)}
+code,.mono{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace;font-size:12px}
+:focus-visible{outline:2px solid var(--vi);outline-offset:3px}
+#gl{position:fixed;inset:0;width:100%;height:100%;z-index:0}
+
+/* Single 3D evidence-tag overlay layer */
+#tags-layer{position:fixed;inset:0;z-index:3;pointer-events:none;overflow:hidden}
+#tag-lines{position:absolute;inset:0;width:100%;height:100%}
+.ev-tag{position:absolute;left:0;top:0;pointer-events:auto;background:rgba(255,255,255,.92);border:1px solid var(--ln);border-left:3px solid var(--cy);border-radius:7px;padding:4px 9px;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--tx);cursor:pointer;max-width:230px;text-align:left;box-shadow:0 6px 18px rgba(219,39,119,.08);transition:border-color .15s}
+.ev-tag.li{border-left-color:var(--vi)}.ev-tag.or{border-left-color:var(--or)}.ev-tag.rd{border-left-color:var(--rd)}.ev-tag.vi{border-left-color:var(--pk)}
+.ev-tag .sub{display:none;font-family:Inter,sans-serif;font-size:11.5px;color:var(--mu);margin-top:3px;line-height:1.35}
+.ev-tag[aria-expanded="true"] .sub,.ev-tag:hover .sub{display:block}
+
+/* Header */
+header{position:fixed;top:0;left:0;right:0;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 28px;transition:background .25s,border-color .25s;border-bottom:1px solid transparent}
+header.frosted{background:rgba(255,251,253,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom-color:var(--ln)}
+.brand{display:flex;gap:10px;align-items:center;font:700 18px 'Space Grotesk',Inter,sans-serif;letter-spacing:.02em;text-decoration:none;color:var(--tx)}
+.nav-mid{display:flex;gap:20px;align-items:center}
+.nav-mid a{color:var(--mu);text-decoration:none;font-size:13.5px;font-weight:500;transition:color .15s;white-space:nowrap}
+.nav-mid a:hover,.nav-mid a:focus-visible{color:var(--vi)}
+.hdr-act{display:flex;gap:8px;align-items:center}
+#nav-toggle{display:none}
+
+/* Buttons & inputs */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 15px;border-radius:8px;border:1px solid var(--vi);background:var(--vi);color:#fff;font:600 13.5px/1.2 Inter,sans-serif;text-decoration:none;cursor:pointer;white-space:nowrap;transition:transform .15s,background .15s,border-color .15s}
+.btn:hover{transform:translateY(-1px);background:var(--li);border-color:var(--li)}
+.btn.ghost{background:rgba(255,255,255,.88);border-color:var(--ln);color:var(--tx)}
+.btn.ghost:hover{background:var(--sf2);border-color:var(--pk)}
+.btn.on{background:var(--sf2);border-color:var(--vi);color:var(--vi)}
+.btn.sm{padding:5px 10px;font-size:12px}
+input{width:100%;background:#fff;color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:8px 11px;font:inherit;font-size:13.5px}
+input::placeholder{color:#9b8093}
+
+/* Bottom Chain-of-Custody Ribbon */
+#custody{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.92);border:1px solid var(--ln);backdrop-filter:blur(10px);box-shadow:0 8px 24px rgba(219,39,119,.1);max-width:calc(100vw - 24px);overflow-x:auto}
+.cb{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:5px;border:1px solid var(--ln);background:#fff9fc;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--mu);white-space:nowrap;transition:border-color .2s,color .2s,background .2s}
+.cb:focus-visible{outline:2px solid var(--vi);outline-offset:2px}
+.cb.done{border-color:#f3a8ca;color:var(--tx);background:#fff}
+.cb.cur{border-color:var(--vi);color:#fff;background:var(--vi)}
+.c-link{width:10px;height:1px;background:var(--ln);flex-shrink:0}
+.c-link.done{background:var(--pk)}
+
+/* Chapters */
+main{position:relative;z-index:4}
+.sec{position:relative;min-height:100vh;padding:96px 7vw 110px}
+.eyebrow{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--vi);letter-spacing:.06em;text-transform:uppercase;margin-bottom:10px}
+.subline{color:var(--mu);max-width:42ch;margin:12px 0 0;font-size:16.5px}
+.micro{color:var(--mu);font-size:12.5px;margin-top:8px}
+
+/* A. Hero */
+#ch-hero{display:flex;align-items:flex-start;padding-top:88px;padding-bottom:140px}
+.hero-inner{max-width:560px}
+.file-pill{display:inline-block;font-family:'JetBrains Mono',monospace;font-size:clamp(13px,1.7vw,17px);color:var(--vi);background:var(--sf2);border:1px solid var(--ln);border-radius:999px;padding:3px 12px;margin-bottom:10px}
+.hero-inner h1{font-size:clamp(38px,5.8vw,72px);max-width:11ch}
+.hero-inner .w{display:inline-block}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
+
+/* B. Journey: How SPILLWARE works */
+#ch-journey{padding:0;min-height:420vh}
+.j-sticky{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;justify-content:space-between;padding:86px 7vw 124px;pointer-events:none}
+.j-sticky>*{pointer-events:auto}
+.j-top{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap}
+.j-stations{display:flex;gap:6px;flex-wrap:wrap}
+.j-st{all:unset;cursor:pointer;font-family:'JetBrains Mono',monospace;font-size:11px;padding:5px 9px;border-radius:6px;border:1px solid var(--ln);color:var(--mu);background:rgba(255,255,255,.88)}
+.j-st:focus-visible{outline:2px solid var(--vi);outline-offset:2px}
+.j-st.on{border-color:var(--vi);color:#fff;background:var(--vi)}
+.j-widget{max-width:440px;background:rgba(255,255,255,.9);border:1px solid var(--ln);border-left:3px solid var(--vi);padding:12px 16px;border-radius:0 10px 10px 0;box-shadow:0 10px 28px rgba(219,39,119,.08)}
+.j-widget h2{font-size:clamp(21px,2.4vw,28px);margin-bottom:4px}
+.j-widget p{margin:0;color:var(--mu);font-size:14px}
+.hash-box{margin-top:10px}
+.hash-out{display:block;margin-top:6px;color:var(--vi);word-break:break-all;font-size:11.5px;font-weight:500}
+
+/* C. Comparison */
+#ch-compare{display:flex;flex-direction:column;justify-content:flex-start;padding-top:72px;padding-bottom:140px}
+.cmp-head{max-width:580px}
+.cmp-head h2{font-size:clamp(24px,3vw,36px)}
+.seg{display:inline-flex;border:1px solid var(--ln);border-radius:8px;overflow:hidden;margin-top:8px;background:#fff}
+.seg button{all:unset;cursor:pointer;padding:5px 11px;font-size:12px;font-weight:600;color:var(--mu)}
+.seg button:focus-visible{outline:2px solid var(--vi);outline-offset:-2px}
+.seg button[aria-pressed="true"]{background:var(--vi);color:#fff}
+.chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+.chip{all:unset;cursor:pointer;font-family:'JetBrains Mono',monospace;font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--ln);color:var(--mu);background:#fff}
+.chip:focus-visible{outline:2px solid var(--vi);outline-offset:2px}
+.chip[aria-pressed="true"]{border-color:var(--vi);color:var(--vi);background:var(--sf2)}
+.cmp-rows{margin-top:8px;max-width:580px;border:1px solid var(--ln);border-radius:10px;background:rgba(255,255,255,.94);overflow:hidden}
+.cmp-row{display:grid;grid-template-columns:82px 1fr 1fr;gap:8px;padding:5px 9px;border-bottom:1px solid var(--ln);font-size:11.5px;line-height:1.35;align-items:start}
+.cmp-row:last-child{border-bottom:none}
+.cmp-row.hide{display:none}
+.cmp-k{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--vi);font-weight:500}
+.cmp-t{color:var(--mu)}.cmp-s{color:var(--tx);font-weight:500}
+.cmp-row.focus-t .cmp-t{color:var(--tx);font-weight:500}.cmp-row.focus-t .cmp-s{opacity:.42}
+.cmp-row.focus-s .cmp-t{opacity:.42}.cmp-row.focus-s .cmp-s{color:var(--vi)}
+
+/* D. Modules: Pinned Side-by-Side */
+#ch-modules{padding:76px 5vw 104px;min-height:100vh;display:flex;flex-direction:column;justify-content:center}
+.mod-grid{display:grid;grid-template-columns:280px 1fr 340px;gap:24px;align-items:center;min-height:72vh}
+.mod-idx{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.mod-idx button{all:unset;cursor:pointer;display:block;width:100%;padding:6px 10px;border-left:2px solid var(--ln);color:var(--mu);font-size:12.5px;border-radius:0 6px 6px 0;transition:border-color .15s,color .15s,background .15s}
+.mod-idx button:focus-visible{outline:2px solid var(--vi);outline-offset:2px}
+.mod-idx button.on{border-left-color:var(--vi);color:var(--tx);background:rgba(255,255,255,.92);font-weight:500}
+.mod-idx .mn{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--vi);margin-right:6px}
+.mod-idx .ms{display:none;font-size:11.5px;color:var(--mu);margin-top:2px;font-weight:400}
+.mod-idx button.on .ms{display:block}
+.mod-spacer{min-height:220px}
+.mod-detail{background:rgba(255,255,255,.92);border:1px solid var(--ln);border-left:3px solid var(--vi);padding:16px 18px;border-radius:0 10px 10px 0;box-shadow:0 12px 30px rgba(219,39,119,.08)}
+.mod-detail h2{font-size:clamp(21px,2.2vw,28px);margin-bottom:8px}
+.spec{margin:0;padding:0;list-style:none;font-size:13px}
+.spec li{margin-bottom:7px;color:var(--tx)}
+.spec b{color:var(--vi);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.05em;display:block}
+.mod-ctrl{margin-top:12px;padding-top:10px;border-top:1px solid var(--ln)}
+.mod-st{margin-top:8px;font-size:12.5px;color:var(--ok);font-weight:500}
+.mod-st.warn{color:var(--or)}.mod-st.bad{color:var(--rd)}.mod-st.obs{color:var(--cy)}
+.steps{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;font-size:11.5px}
+.steps span{padding:3px 8px;border:1px solid var(--ln);border-radius:5px;color:var(--mu);background:#fff}
+.steps span.cur{border-color:var(--vi);color:#fff;background:var(--vi)}
+.v-stack{display:flex;gap:5px;margin-top:8px;flex-wrap:wrap}
+.v-pill{font-family:'JetBrains Mono',monospace;font-size:11px;padding:2px 7px;border:1px solid var(--ln);border-radius:4px;color:var(--mu);background:#fff}
+.v-pill.active{border-color:var(--vi);color:var(--vi);background:var(--sf2)}
+
+/* E. Rules of Evidence */
+#ch-rules{display:flex;align-items:center}
+.rules-wrap{max-width:480px}
+.rules-wrap h2{font-size:clamp(28px,3.5vw,44px)}
+.stamp-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.stamp{all:unset;cursor:pointer;font-family:'JetBrains Mono',monospace;font-size:11.5px;padding:5px 10px;border-radius:6px;border:1px solid var(--ln);background:#fff;color:var(--tx)}
+.stamp:focus-visible{outline:2px solid var(--vi);outline-offset:2px}
+.stamp.cy{border-color:var(--cy);color:var(--cy)}.stamp.or{border-color:var(--or);color:var(--or)}.stamp.rd{border-color:var(--rd);color:var(--rd)}
+.stamp.on{background:var(--sf2);border-color:var(--vi);color:var(--vi);transform:translateY(-1px)}
+.stamp-box{margin-top:12px;padding:12px 14px;border:1px solid var(--ln);border-left:3px solid var(--cy);border-radius:0 8px 8px 0;background:rgba(255,255,255,.92);font-size:14px;min-height:58px}
+
+/* F. Final Call */
+#ch-final{display:flex;align-items:center;justify-content:center;text-align:center}
+.final-inner{max-width:540px}
+.final-inner h2{font-size:clamp(32px,4.5vw,54px)}
+
+/* Footer: Contact & FAQ */
+footer#ch-footer{position:relative;z-index:4;background:#fff7fb;border-top:1px solid var(--ln);padding:64px 7vw 126px}
+.ft-grid{display:grid;grid-template-columns:1fr 1.4fr;gap:40px;max-width:1100px;margin:0 auto}
+.ft-card{background:#fff;border:1px solid var(--ln);border-radius:12px;padding:22px 24px}
+.ft-card h3{font-size:20px;margin-bottom:8px}
+.ft-card p{color:var(--mu);font-size:14px;margin:0 0 12px}
+.ft-list{list-style:none;padding:0;margin:0;font-size:13.5px}
+.ft-list li{padding:7px 0;border-bottom:1px solid var(--ln);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ft-list li:last-child{border-bottom:none}
+.faq details{border-bottom:1px solid var(--ln);padding:10px 0}
+.faq details:last-child{border-bottom:none}
+.faq summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--tx);list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.faq summary::after{content:'+';font-family:'JetBrains Mono',monospace;color:var(--vi);font-size:16px}
+.faq details[open] summary::after{content:'-'}
+.faq details p{margin:8px 0 2px;font-size:13.5px;color:var(--mu)}
+.ft-bottom{max-width:1100px;margin:24px auto 0;padding-top:16px;border-top:1px solid var(--ln);display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--mu)}
+
+/* Auth Drawer */
+#drawer-bg{position:fixed;inset:0;z-index:20;background:rgba(35,17,32,.36);backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:opacity .2s}
+#drawer-bg.open{opacity:1;pointer-events:auto}
+#drawer{position:fixed;top:0;right:0;bottom:0;z-index:21;width:min(440px,100vw);background:#fff;border-left:1px solid var(--ln);padding:24px;overflow-y:auto;display:none;box-shadow:-16px 0 40px rgba(219,39,119,.14)}
+#drawer.open{display:block;transform:none}
+.dr-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.tabs{display:flex;gap:8px;margin-bottom:16px;border-bottom:1px solid var(--ln);padding-bottom:10px}
+.tabs button{all:unset;cursor:pointer;padding:6px 12px;border-radius:6px;font-size:13.5px;font-weight:600;color:var(--mu)}
+.tabs button:focus-visible{outline:2px solid var(--vi);outline-offset:2px}
+.tabs button[aria-selected="true"]{background:var(--vi);color:#fff}
+.fl{display:block;font-size:12px;color:var(--mu);margin:10px 0 4px;font-weight:500}
+.pw-wrap{position:relative}
+.pw-wrap input{padding-right:60px}
+.pw-tog{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:var(--sf2);border:1px solid var(--ln);color:var(--tx);border-radius:5px;font-size:10.5px;padding:3px 7px;cursor:pointer;font-family:'JetBrains Mono',monospace}
+.hint{font-size:11.5px;color:var(--mu);margin-top:4px}
+.hint.ok{color:var(--ok)}.hint.bad{color:var(--rd)}
+input.is-invalid{border-color:var(--rd);background:#fef2f2;box-shadow:0 0 0 3px rgba(220,38,38,.12)}
+input.is-valid{border-color:var(--ok)}
+.sw-field-err{font-size:11.5px;color:var(--rd);font-weight:500;margin-top:4px;line-height:1.35}
+.alert{margin-top:12px;padding:9px 11px;border-radius:7px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;font-size:13px}
+.alert.warn{border-color:#fcd34d;background:#fffbeb;color:#92400e}
+.alert.info{border-color:#86efac;background:#f0fdf4;color:#166534}
+.plain-link{display:inline-block;margin-top:14px;color:var(--vi);font-size:13px;font-weight:500;text-decoration:underline}
+
+@media(max-width:800px){
+  header{padding:12px 16px}
+  .nav-mid{display:none;position:absolute;top:100%;left:0;right:0;flex-direction:column;gap:10px;padding:14px 16px;background:rgba(255,251,253,.98);border-bottom:1px solid var(--ln)}
+  .nav-mid.open{display:flex}
+  #nav-toggle{display:inline-flex}
+  .sec{padding:76px 5vw 130px}
+  .j-sticky{padding:72px 5vw 130px}
+  .cmp-row{grid-template-columns:1fr;gap:4px}
+  .mod-grid{grid-template-columns:1fr;gap:12px;align-items:start}
+  .mod-idx{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:4px}
+  .mod-idx button{width:auto;white-space:nowrap;border-left:none;border-bottom:2px solid var(--ln);padding:6px 9px}
+  .mod-idx button.on{border-bottom-color:var(--vi)}
+  .mod-idx button.on .ms{display:none}
+  .mod-spacer{min-height:130px}
+  .ft-grid{grid-template-columns:1fr;gap:20px}
+  .ev-tag{max-width:165px;font-size:10px;padding:3px 7px}
+}
+</style></head><body>
+<canvas id="gl" aria-hidden="true"></canvas>
+
+<!-- Single projected 3D evidence-tag overlay layer -->
+<div id="tags-layer" aria-hidden="false">
+  <svg id="tag-lines" aria-hidden="true"></svg>
+  <div id="tag-pills"></div>
+</div>
+
+<header id="hdr">
+  <a class="brand" href="#ch-hero">
+    <svg width="20" height="24" viewBox="0 0 22 26" aria-hidden="true"><path d="M11 1C6 8 2 12 2 17a9 9 0 0018 0c0-5-4-9-9-16z" fill="#db2777"/><path d="M7 17a4 4 0 004 4" stroke="#fbcfe8" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+    SPILLWARE
+  </a>
+  <nav class="nav-mid" id="nav-mid" aria-label="Primary sections">
+    <a href="#ch-journey">How it works</a>
+    <a href="#ch-compare">Difference</a>
+    <a href="#ch-modules">Modules</a>
+    <a href="#ch-footer">Contact &amp; FAQ</a>
+    {% if current_user %}
+      <a href="{{ url_for('admin.dashboard') if current_user.role == 'admin' else url_for('owner.dashboard') }}">Open Workspace</a>
+    {% endif %}
+  </nav>
+  <div class="hdr-act">
+    <button type="button" class="btn sm ghost" id="nav-toggle" aria-expanded="false" aria-controls="nav-mid">Menu</button>
+    <button type="button" class="btn sm ghost" id="hdr-signin">Sign in</button>
+    <button type="button" class="btn sm" id="hdr-reg">Register</button>
+  </div>
+</header>
+
+<!-- Bottom Chain-of-Custody Progress Ribbon -->
+<nav id="custody" aria-label="Chain of custody progress"></nav>
+
+<main>
+<!-- A. HERO -->
+<section class="sec" id="ch-hero" data-ch="0">
+  <div class="hero-inner">
+    <div class="file-pill">Evidence-Driven File Investigation</div>
+    <h1 id="h1">What happened to my file?</h1>
+    <p class="subline">When data spill, we tell you the story. See how SPILLWARE watches your Windows files, spots USB drives, and writes honest evidence reports.</p>
+    <div class="row">
+      <button type="button" class="btn" id="hero-reg">Register</button>
+      <button type="button" class="btn ghost" id="hero-signin">Sign in</button>
+    </div>
+  </div>
+</section>
+
+<!-- B. HOW SPILLWARE WORKS: 6 scroll-scrubbed stations -->
+<section class="sec" id="ch-journey" data-ch="1">
+  <div class="j-sticky">
+    <div class="j-top">
+      <div>
+        <div class="eyebrow">How it works · Step by step</div>
+        <div class="j-stations" id="j-stations" role="tablist" aria-label="File investigation stations">
+          <button type="button" class="j-st on" data-st="0">1 Pick file</button>
+          <button type="button" class="j-st" data-st="1">2 Save file ID</button>
+          <button type="button" class="j-st" data-st="2">3 Watch changes</button>
+          <button type="button" class="j-st" data-st="3">4 Lock record</button>
+          <button type="button" class="j-st" data-st="4">5 Spot USB</button>
+          <button type="button" class="j-st" data-st="5">6 Build report</button>
+        </div>
+      </div>
+    </div>
+    <div class="j-widget" id="j-widget">
+      <h2 id="j-title">1. Choose your file or folder</h2>
+      <p id="j-desc">Pick the Windows file or folder you want SPILLWARE to watch.</p>
+      <div class="hash-box" id="j-sha-wrap" hidden>
+        <input id="j-sha-in" value="sample_file.txt" aria-label="Live SHA-256 input" placeholder="Type any text to test SHA-256">
+        <code class="hash-out" id="j-sha-out"></code>
+      </div>
+      <div class="hash-box" id="j-dr-wrap" hidden>
+        <code class="mono obs" id="j-dr">Clock drift since open: 0 ms</code>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- C. TRADITIONAL MONITORING VS SPILLWARE -->
+<section class="sec" id="ch-compare" data-ch="2">
+  <div class="cmp-head">
+    <div class="eyebrow">The SPILLWARE difference · Illustration</div>
+    <h2>Traditional monitoring vs SPILLWARE</h2>
+    <p class="micro" style="margin-top:6px">See how typical basic file monitoring compares with SPILLWARE's connected story.</p>
+    <div class="seg" role="group" aria-label="Comparison view">
+      <button type="button" data-seg="trad" aria-pressed="false">Traditional monitoring</button>
+      <button type="button" data-seg="sw" aria-pressed="false">SPILLWARE</button>
+      <button type="button" data-seg="both" aria-pressed="true">Side by side</button>
+    </div>
+    <div class="chips" role="group" aria-label="Filter comparison topics">
+      <button type="button" class="chip" data-chip="Logging" aria-pressed="false">Logging</button>
+      <button type="button" class="chip" data-chip="USB" aria-pressed="false">USB</button>
+      <button type="button" class="chip" data-chip="Tampering" aria-pressed="false">Tampering</button>
+      <button type="button" class="chip" data-chip="Clock" aria-pressed="false">Clock</button>
+      <button type="button" class="chip" data-chip="Noise" aria-pressed="false">Noise</button>
+      <button type="button" class="chip" data-chip="Reports" aria-pressed="false">Reports</button>
+    </div>
+  </div>
+  <div class="cmp-rows" id="cmp-rows" aria-live="polite">
+    <div class="cmp-row" data-topic="Logging"><span class="cmp-k">Logging</span><span class="cmp-t">Separate "file changed" lines</span><span class="cmp-s">Joins related events into one timeline</span></div>
+    <div class="cmp-row" data-topic="USB"><span class="cmp-k">USB</span><span class="cmp-t">No link between a file and a USB drive</span><span class="cmp-s">Records USB plug-ins and possible CopyTrace matches</span></div>
+    <div class="cmp-row" data-topic="Tampering"><span class="cmp-k">Tampering</span><span class="cmp-t">Logs can be edited with no warning</span><span class="cmp-s">Locked SHA-256 chain with checkpoints (tamper-evident)</span></div>
+    <div class="cmp-row" data-topic="Clock"><span class="cmp-k">Clock</span><span class="cmp-t">Trusts the Windows clock blindly</span><span class="cmp-s">Checks wall clock against time.monotonic_ns()</span></div>
+    <div class="cmp-row" data-topic="Noise"><span class="cmp-k">Noise</span><span class="cmp-t">Fills logs with hundreds of starting lines</span><span class="cmp-s">Keeps starting baseline internal; shows real changes only</span></div>
+    <div class="cmp-row" data-topic="Reports"><span class="cmp-k">Reports</span><span class="cmp-t">Raw lines left for someone to guess</span><span class="cmp-s">Clear Observed / Correlated / Inferred labels + PDF report</span></div>
+  </div>
+</section>
+
+<!-- D. MODULES: PINNED SIDE-BY-SIDE -->
+<section class="sec" id="ch-modules" data-ch="3">
+  <div class="mod-grid">
+    <ol class="mod-idx" id="mod-idx" aria-label="11 SPILLWARE modules"></ol>
+    <div class="mod-spacer" aria-hidden="true"></div>
+    <div class="mod-detail" id="mod-detail">
+      <div class="eyebrow" id="md-num">Module 01</div>
+      <h2 id="md-name">Login and Access Control</h2>
+      <ul class="spec">
+        <li><b>What it does</b><span id="md-does"></span></li>
+        <li><b>What it saves</b><span id="md-rec"></span></li>
+        <li><b>What it never claims</b><span id="md-never"></span></li>
+      </ul>
+      <div class="mod-ctrl" id="md-ctrl"></div>
+    </div>
+  </div>
+</section>
+
+<!-- E. RULES OF EVIDENCE -->
+<section class="sec" id="ch-rules" data-ch="4">
+  <div class="rules-wrap">
+    <div class="eyebrow">Honest reporting rules</div>
+    <h2>Only what the records show</h2>
+    <div class="stamp-row" role="group" aria-label="Evidence label stamps">
+      <button type="button" class="stamp cy on" data-stamp="obs">OBSERVED</button>
+      <button type="button" class="stamp or" data-stamp="cor">CORRELATED</button>
+      <button type="button" class="stamp rd" data-stamp="inf">INFERRED</button>
+      <button type="button" class="stamp" data-stamp="usb">USB != Copy</button>
+      <button type="button" class="stamp" data-stamp="hash">Hash != Person</button>
+    </div>
+    <div class="stamp-box" id="stamp-box" role="status">OBSERVED: Seen directly—a file change or USB plug-in saved with an exact timestamp.</div>
+    <p class="micro">The evidence chain is tamper-evident (changes leave a trace), not tamper-proof.</p>
+  </div>
+</section>
+
+<!-- F. FINAL CALL -->
+<section class="sec" id="ch-final" data-ch="5">
+  <div class="final-inner">
+    <div class="eyebrow">Ready to start</div>
+    <h2>Create your account and watch your files</h2>
+    <div class="row" style="justify-content:center">
+      <button type="button" class="btn" id="fin-reg">Create your File Owner account</button>
+      <button type="button" class="btn ghost sm" id="fin-signin">Sign in</button>
+    </div>
+    <p class="micro" style="margin-top:14px"><a href="{{ url_for('auth.admin_access') }}" style="color:var(--vi);text-decoration:underline">Administrator access</a></p>
+  </div>
+</section>
+</main>
+
+<!-- FOOTER: CONTACT & FAQ -->
+<footer id="ch-footer">
+  <div class="ft-grid">
+    <div class="ft-card">
+      <div class="eyebrow">Contact</div>
+      <h3>Reach your SPILLWARE team</h3>
+      <p>Questions about file access, account approval, or evidence reports? Use your local workspace contacts below.</p>
+      <ul class="ft-list">
+        <li><span>Administrator Desk</span><code>admin@spillware.local</code></li>
+        <li><span>Investigation Support</span><code>support@spillware.local</code></li>
+        <li><span>Account Portals</span><span><a href="{{ url_for('auth.login') }}" style="color:var(--vi)">File Owner Login</a> · <a href="{{ url_for('auth.admin_access') }}" style="color:var(--vi)">Admin Portal</a></span></li>
+      </ul>
+    </div>
+    <div class="ft-card faq">
+      <div class="eyebrow">FAQ</div>
+      <h3>Common questions</h3>
+      <details open>
+        <summary>What does SPILLWARE do?</summary>
+        <p>It watches the Windows files and folders you pick, saves SHA-256 file fingerprints, records USB drive plug-ins, checks system clock drift, and puts everything into one readable report.</p>
+      </details>
+      <details>
+        <summary>Does a USB match prove someone stole my file?</summary>
+        <p>No. A USB plug-in only shows a drive was connected, and a matching fingerprint only shows identical file content. It is flagged as a possible match for review—never proof of who copied it or why.</p>
+      </details>
+      <details>
+        <summary>Can other File Owners see my files?</summary>
+        <p>No. Each File Owner only sees their own chosen targets, timelines, and reports. Only an approved Admin can manage accounts and review report requests.</p>
+      </details>
+      <details>
+        <summary>What happens when monitoring is turned off?</summary>
+        <p>SPILLWARE records an honest monitoring gap for that period. It never guesses or invents events while watching was paused.</p>
+      </details>
+      <details>
+        <summary>How do I get started?</summary>
+        <p>Click <strong>Register</strong> at the top to create a File Owner account. Once an Admin approves your account, sign in to choose your folders and start watching.</p>
+      </details>
+    </div>
+  </div>
+  <div class="ft-bottom">
+    <span>SPILLWARE — Evidence-Driven Data Leak Investigation System</span>
+    <span>When data spill, we tell you the story.</span>
+  </div>
+</footer>
+
+<!-- Auth Drawer -->
+<div id="drawer-bg" aria-hidden="true"></div>
+<aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" aria-hidden="true">
+  <div class="dr-top">
+    <h2 id="drawer-title" style="font-size:20px">SPILLWARE Access</h2>
+    <button type="button" class="btn sm ghost" id="drawer-close" aria-label="Close drawer">Close</button>
+  </div>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      {% for cat, msg in messages %}
+        <div class="alert {% if cat == 'info' %}info{% endif %}" role="alert">{{ msg }}</div>
+      {% endfor %}
+    {% endif %}
+  {% endwith %}
+  <div class="tabs" role="tablist" aria-label="Account actions">
+    <button type="button" role="tab" id="tab-signin-btn" aria-selected="true" aria-controls="pane-signin">Sign in</button>
+    <button type="button" role="tab" id="tab-reg-btn" aria-selected="false" aria-controls="pane-reg">Create File Owner account</button>
+  </div>
+
+  <!-- Sign in pane -->
+  <div id="pane-signin" role="tabpanel" aria-labelledby="tab-signin-btn">
+    <form method="post" action="{{ url_for('auth.login') }}" id="dr-signin-form" data-sw-auth-form="login" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="expected_role" id="dr-expected-role" value="">
+      <div class="row" style="margin-top:0;margin-bottom:8px" role="group" aria-label="Account role">
+        <button type="button" class="btn sm on" data-dr-role="" aria-pressed="true">Auto</button>
+        <button type="button" class="btn sm ghost" data-dr-role="owner" aria-pressed="false">File Owner</button>
+        <button type="button" class="btn sm ghost" data-dr-role="admin" aria-pressed="false">Admin</button>
+      </div>
+      <label class="fl" for="dr-id">Email Address or Username</label>
+      <input id="dr-id" name="identifier" type="text" required autocomplete="username" placeholder="username or email@org.local">
+      <label class="fl" for="dr-pw">Password</label>
+      <div class="pw-wrap">
+        <input id="dr-pw" name="password" type="password" required autocomplete="current-password" placeholder="Enter password">
+        <button type="button" class="pw-tog" data-tog="dr-pw">SHOW</button>
+      </div>
+      <div id="signin-err" role="alert" aria-live="assertive"></div>
+      <div class="row"><button type="submit" class="btn" id="dr-signin-submit">Sign in</button></div>
+    </form>
+    <div class="row" style="gap:16px;margin-top:12px">
+      <a class="plain-link" style="margin-top:0" href="{{ url_for('auth.login') }}">Open full login page</a>
+      <a class="plain-link" style="margin-top:0" href="{{ url_for('auth.forgot_password') }}">Forgot password?</a>
+      <a class="plain-link" style="margin-top:0;color:var(--or)" href="{{ url_for('auth.admin_access') }}">Admin login / register</a>
+    </div>
+  </div>
+
+  <!-- Register pane (File Owner only) -->
+  <div id="pane-reg" role="tabpanel" aria-labelledby="tab-reg-btn" hidden>
+    <form method="post" action="{{ url_for('auth.register_owner') }}" id="dr-reg-form" data-sw-auth-form="register" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="fl" for="rg-fn">Full Name</label>
+      <input id="rg-fn" name="full_name" type="text" required minlength="2" placeholder="Full Name">
+      <label class="fl" for="rg-em">Email Address</label>
+      <input id="rg-em" name="email" type="email" required placeholder="owner@org.local">
+      <label class="fl" for="rg-un">Username</label>
+      <input id="rg-un" name="username" type="text" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]{3,32}" placeholder="3-32 letters, numbers, _, ., -">
+      <label class="fl" for="rg-pw">Password (8+ characters)</label>
+      <div class="pw-wrap">
+        <input id="rg-pw" name="password" type="password" required minlength="8" autocomplete="new-password">
+        <button type="button" class="pw-tog" data-tog="rg-pw">SHOW</button>
+      </div>
+      <div class="hint" id="rg-strength">Use 8+ characters with mixed case and digits.</div>
+      <label class="fl" for="rg-cpw">Confirm Password</label>
+      <div class="pw-wrap">
+        <input id="rg-cpw" name="confirm_password" type="password" required minlength="8" autocomplete="new-password">
+        <button type="button" class="pw-tog" data-tog="rg-cpw">SHOW</button>
+      </div>
+      <div class="hint" id="rg-match"></div>
+      <div id="reg-msg" role="alert" aria-live="assertive"></div>
+      <div class="row"><button type="submit" class="btn" id="dr-reg-submit">Create File Owner account</button></div>
+    </form>
+    <p class="micro">New File Owner accounts wait for Admin approval before sign-in.</p>
+  </div>
+</aside>
+
+<script src="{{ url_for('static', filename='vendor/three.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/gsap.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/ScrollTrigger.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/auth-validation.js') }}"></script>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const RM=matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+// Mobile header menu
+$('#nav-toggle').onclick=()=>{
+  const open=!$('#nav-mid').classList.toggle('open');
+  $('#nav-toggle').setAttribute('aria-expanded',String(!open));
+};
+$$('#nav-mid a').forEach(a=>a.onclick=()=>{$('#nav-mid').classList.remove('open');$('#nav-toggle').setAttribute('aria-expanded','false')});
+
+// Auth Drawer (focus trap, Esc, focus restore, GSAP slide)
+const drawer=$('#drawer'),bg=$('#drawer-bg');
+let lastFocus=null;
+function setDrawerTab(which){
+  const isIn=which==='signin';
+  $('#tab-signin-btn').setAttribute('aria-selected',String(isIn));
+  $('#tab-reg-btn').setAttribute('aria-selected',String(!isIn));
+  $('#pane-signin').hidden=!isIn;
+  $('#pane-reg').hidden=isIn;
+}
+function openDrawer(which='signin',trigger=document.activeElement){
+  lastFocus=trigger;
+  setDrawerTab(which);
+  drawer.classList.add('open');bg.classList.add('open');
+  drawer.setAttribute('aria-hidden','false');bg.setAttribute('aria-hidden','false');
+  if(window.gsap&&!RM){gsap.fromTo(drawer,{x:440},{x:0,duration:.28,ease:'power2.out',clearProps:'transform'})}
+  else{drawer.style.transform='none'}
+  setTimeout(()=>(which==='signin'?$('#dr-id'):$('#rg-fn')).focus(),30);
+}
+function closeDrawer(){
+  if(!drawer.classList.contains('open'))return;
+  const finish=()=>{
+    drawer.classList.remove('open');bg.classList.remove('open');
+    drawer.setAttribute('aria-hidden','true');bg.setAttribute('aria-hidden','true');
+    drawer.style.transform='';
+    if(lastFocus&&lastFocus.focus)lastFocus.focus();
+  };
+  if(window.gsap&&!RM){gsap.to(drawer,{x:440,duration:.22,ease:'power2.in',onComplete:finish})}
+  else{finish()}
+}
+$('#hdr-signin').onclick=e=>openDrawer('signin',e.currentTarget);
+$('#hero-signin').onclick=e=>openDrawer('signin',e.currentTarget);
+$('#fin-signin').onclick=e=>openDrawer('signin',e.currentTarget);
+$('#hdr-reg').onclick=e=>openDrawer('register',e.currentTarget);
+$('#hero-reg').onclick=e=>openDrawer('register',e.currentTarget);
+$('#fin-reg').onclick=e=>openDrawer('register',e.currentTarget);
+$('#drawer-close').onclick=closeDrawer;bg.onclick=closeDrawer;
+$('#tab-signin-btn').onclick=()=>setDrawerTab('signin');
+$('#tab-reg-btn').onclick=()=>setDrawerTab('register');
+
+document.addEventListener('keydown',e=>{
+  if(!drawer.classList.contains('open'))return;
+  if(e.key==='Escape'){e.preventDefault();closeDrawer();return}
+  if(e.key==='Tab'){
+    const f=[...drawer.querySelectorAll('button,a,input')].filter(el=>!el.disabled&&el.offsetParent!==null);
+    if(!f.length)return;
+    const first=f[0],last=f[f.length-1];
+    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+  }
+});
+
+// Role selector inside Sign-in drawer
+$$('[data-dr-role]').forEach(b=>b.onclick=()=>{
+  const r=b.dataset.drRole;
+  $('#dr-expected-role').value=r;
+  $$('[data-dr-role]').forEach(x=>{
+    const on=x===b;
+    x.className='btn sm '+(on?'on':'ghost');
+    x.setAttribute('aria-pressed',String(on));
+  });
+});
+
+// Password toggles + Register strength & match hints
+$$('.pw-tog').forEach(b=>b.onclick=()=>{
+  const inp=document.getElementById(b.dataset.tog);
+  const show=inp.type==='password';inp.type=show?'text':'password';b.textContent=show?'HIDE':'SHOW';
+});
+$('#rg-pw').oninput=()=>{
+  const v=$('#rg-pw').value,el=$('#rg-strength');
+  const score=(v.length>=8)+(v.length>=12)+(/[A-Z]/.test(v)&&/[a-z]/.test(v))+(/\d/.test(v))+(/[^A-Za-z0-9]/.test(v));
+  if(!v){el.className='hint';el.textContent='Use 8+ characters with mixed case and digits.'}
+  else if(v.length<8){el.className='hint bad';el.textContent='Too short (minimum 8 characters).'}
+  else if(score>=4){el.className='hint ok';el.textContent='Strength: strong.'}
+  else{el.className='hint';el.textContent='Strength: acceptable.'}
+  checkRegMatch();
+};
+function checkRegMatch(){
+  const p=$('#rg-pw').value,c=$('#rg-cpw').value,el=$('#rg-match');
+  if(!c){el.textContent='';el.className='hint';return}
+  if(p===c){el.textContent='Passwords match.';el.className='hint ok'}
+  else{el.textContent='Passwords do not match.';el.className='hint bad'}
+}
+$('#rg-cpw').oninput=checkRegMatch;
+
+// Real Sign-in & Register progressive enhancement
+$('#dr-signin-form').addEventListener('submit',async e=>{
+  if(e.defaultPrevented){
+    $('#signin-err').innerHTML='<div class="alert">Please fix the highlighted fields above before signing in.</div>';
+    return;
+  }
+  e.preventDefault();
+  const btn=$('#dr-signin-submit'),err=$('#signin-err');
+  err.innerHTML='';btn.disabled=true;btn.textContent='Signing in...';
+  try{
+    const resp=await fetch(e.target.action,{method:'POST',body:new FormData(e.target),credentials:'same-origin'});
+    if(resp.redirected&&!resp.url.includes('/login')){location.href=resp.url;return}
+    if(resp.status===403&&!resp.url.includes('/login')){
+      err.innerHTML='<div class="alert">Security token expired. Refresh the page and try again.</div>';
+      return;
+    }
+    const doc=new DOMParser().parseFromString(await resp.text(),'text/html');
+    const a=doc.querySelector('.sw-alert');
+    const isWarn=a&&a.className.includes('warning');
+    const txt=a?a.textContent.trim():(resp.status===429?'Too many failed Admin attempts. Please wait 5 minutes.':'Invalid credentials.');
+    err.innerHTML='<div class="alert'+(isWarn?' warn':'')+'">'+txt+'</div>';
+  }catch{e.target.submit()}
+  finally{btn.disabled=false;btn.textContent='Sign in'}
+});
+$('#dr-reg-form').addEventListener('submit',async e=>{
+  if(e.defaultPrevented){
+    $('#reg-msg').innerHTML='<div class="alert">Please complete all highlighted fields properly.</div>';
+    return;
+  }
+  e.preventDefault();
+  const btn=$('#dr-reg-submit'),msg=$('#reg-msg');
+  msg.innerHTML='';
+  if($('#rg-pw').value!==$('#rg-cpw').value){msg.innerHTML='<div class="alert">Password and Confirm Password must match.</div>';return}
+  btn.disabled=true;btn.textContent='Creating...';
+  try{
+    const resp=await fetch(e.target.action,{method:'POST',body:new FormData(e.target),credentials:'same-origin'});
+    if(resp.status===403){
+      msg.innerHTML='<div class="alert">Security token expired (403). Please refresh the page and try again.</div>';
+      return;
+    }
+    const finalPath=new URL(resp.url).pathname;
+    if(finalPath==='/'||finalPath==='/welcome'){
+      msg.innerHTML='<div class="alert">You are already signed in. Sign out first to register a new File Owner account.</div>';
+      return;
+    }
+    const doc=new DOMParser().parseFromString(await resp.text(),'text/html');
+    const a=doc.querySelector('.sw-alert');
+    const isInfo=a&&(a.className.includes('info')||a.className.includes('success'));
+    msg.innerHTML='<div class="alert'+(isInfo?' info':'')+'">'+(a?a.textContent.trim():'Registration submitted.')+'</div>';
+    if(isInfo){
+      e.target.reset();
+      e.target.querySelectorAll('input').forEach(x=>{x.classList.remove('is-valid','is-invalid');x.removeAttribute('aria-invalid')});
+      e.target.querySelectorAll('.sw-field-err').forEach(x=>{x.textContent='';x.hidden=true});
+      $('#rg-strength').textContent='Use 8+ characters with mixed case and digits.';
+      $('#rg-strength').className='hint';
+      $('#rg-match').textContent='';
+    }
+  }catch{e.target.submit()}
+  finally{btn.disabled=false;btn.textContent='Create File Owner account'}
+});
+
+// Real SHA-256 helper & Live Clock Drift
+const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+let nib=new Array(64).fill(8);
+async function runSha(val,outEl){
+  const h=await sha(val);outEl.textContent=h;nib=[...h].map(c=>parseInt(c,16));
+}
+runSha($('#j-sha-in').value,$('#j-sha-out'));
+$('#j-sha-in').oninput=()=>runSha($('#j-sha-in').value,$('#j-sha-out'));
+const w0=Date.now(),p0=performance.now();
+let driftText='Clock drift since open: 0 ms';
+setInterval(()=>{
+  const d=Math.round((Date.now()-w0)-(performance.now()-p0));
+  driftText='Clock drift since open: '+(d>0?'+':'')+d+' ms';
+  $('#j-dr').textContent=driftText;
+  const m8=$('#m8-dr');if(m8)m8.textContent=driftText;
+},250);
+
+// 11 Modules Data (plain, easy-to-understand language)
+const MODS=[
+  {n:'01',name:'Login & Access Control',short:'Two separate account roles',does:'Keeps Admin and File Owner logins separate using hashed passwords and secure sessions.',rec:'When each user signs in or signs out.',never:'Never lets a File Owner open another person\'s files.'},
+  {n:'02',name:'Admin Oversight Hub',short:'Manage owners & requests',does:'Lets an Admin approve File Owners and view their file status and report requests.',rec:'Account approvals, rejections, and status updates.',never:'Never changes or makes up file evidence.'},
+  {n:'03',name:'My Files Workspace',short:'Pick Windows files & folders',does:'Gives each File Owner a private space to pick Windows files or folders to watch.',rec:'Chosen file paths and their starting fingerprints.',never:'Never shows your private targets to other File Owners.'},
+  {n:'04',name:'Monitoring Controls',short:'Start, stop & honest gaps',does:'Starts and stops live file watching and checks system health.',rec:'When watching started, stopped, or paused as a gap.',never:'Never invents missing events when watching was off.'},
+  {n:'05',name:'File IDs & Versions',short:'SHA-256 & v1, v2, v3 history',does:'Saves a unique SHA-256 digital ID for your file and spots any edit by comparing IDs.',rec:'Each version (v1, v2, v3), its hash, and file size.',never:'Never claims a file change automatically means wrongdoing.'},
+  {n:'06',name:'Event Capture',short:'Every file change recorded',does:'Watches for created, edited, renamed, deleted, or missing files and removes noisy duplicates.',rec:'Exact time, path, event type, and extra details.',never:'Never claims to know which Windows user or app clicked save.'},
+  {n:'07',name:'USB & CopyTrace',short:'Spot drives & match hashes',does:'Notices when a USB drive plugs in and checks if files on it share the same SHA-256 ID.',rec:'USB drive details and possible matching file hashes.',never:'Never claims a USB plug-in or matching hash proves who copied a file.'},
+  {n:'08',name:'Clock Drift Check',short:'Compare two system clocks',does:'Checks Windows wall-clock time against a steady internal timer (time.monotonic_ns).',rec:'Time checks and any sudden clock jumps flagged for review.',never:'Never treats a clock jump by itself as proof of tampering.'},
+  {n:'09',name:'Tamper-Evident Ledger',short:'Locked SQLite history chain',does:'Links every saved record in SQLite to the record before it with checkpoints and Re-Verify.',rec:'Linked hashes, payload checksums, and verification results.',never:'Never claims to be tamper-proof—it is tamper-evident so edits stand out.'},
+  {n:'10',name:'Timeline & LeakPath Graph',short:'Full story in order',does:'Joins file events, USB drives, and gaps into one clean timeline and visual map.',rec:'Items clearly marked Observed, Correlated, or Inferred.',never:'Never hides monitoring gaps or turns guesses into facts.'},
+  {n:'11',name:'Reports & Download',short:'Saved requests & PDF export',does:'Lets File Owners request a PDF report, shows status to Admin, and exports stored proof.',rec:'Events, versions, CopyTrace clues, gaps, chain check, and limits.',never:'Never states more confidence than the saved records support.'}
+];
+const modIdxEl=$('#mod-idx');
+MODS.forEach((m,i)=>{
+  const li=document.createElement('li');
+  const b=document.createElement('button');b.type='button';b.dataset.mod=i;
+  b.innerHTML='<span class="mn">'+m.n+'</span>'+m.name+'<span class="ms">'+m.short+'</span>';
+  li.appendChild(b);modIdxEl.appendChild(li);
+});
+
+// Shared interactive state
+let curCh=0,curStation=0,cmpSeg='both',cmpChip=null,curMod=0;
+let m1Role='admin',m2Owner=0,m3Count=2,m4On=true,m4Gaps=0,m5Ver=0,m7Match=true;
+let bad=-1,cpBlock=5,verifyPos=-1,lfMode='all',m11Stage=0;
+let onSceneAction={};
+
+function renderModDetail(idx){
+  curMod=idx;
+  const m=MODS[idx];
+  $$('#mod-idx button').forEach((b,j)=>b.classList.toggle('on',j===idx));
+  $('#md-num').textContent='Module '+m.n;
+  $('#md-name').textContent=m.name;
+  $('#md-does').textContent=m.does;
+  $('#md-rec').textContent=m.rec;
+  $('#md-never').textContent=m.never;
+  const c=$('#md-ctrl');
+  if(idx===0){
+    c.innerHTML='<div class="row"><button type="button" class="btn sm '+(m1Role==='admin'?'on':'ghost')+'" id="mc-a">Admin</button><button type="button" class="btn sm '+(m1Role==='owner'?'on':'ghost')+'" id="mc-o">File Owner</button></div><div class="mod-st obs" id="mc-st">'+(m1Role==='admin'?'Admin can open oversight and report views.':'File Owner only opens their own workspace.')+'</div>';
+    $('#mc-a').onclick=()=>{m1Role='admin';renderModDetail(0);onSceneAction.m1&&onSceneAction.m1()};
+    $('#mc-o').onclick=()=>{m1Role='owner';renderModDetail(0);onSceneAction.m1&&onSceneAction.m1()};
+  }else if(idx===1){
+    c.innerHTML='<div class="row">'+[0,1,2].map(k=>'<button type="button" class="btn sm '+(m2Owner===k?'on':'ghost')+'" data-mo="'+k+'">Owner '+(k+1)+'</button>').join('')+'</div><div class="mod-st">Showing Owner '+(m2Owner+1)+' and their watched files (Illustration).</div>';
+    $$('[data-mo]').forEach(b=>b.onclick=()=>{m2Owner=Number(b.dataset.mo);renderModDetail(1);onSceneAction.m2&&onSceneAction.m2()});
+  }else if(idx===2){
+    c.innerHTML='<div class="row"><button type="button" class="btn sm" id="mc-af">Add file</button><button type="button" class="btn sm ghost" id="mc-ad">Add folder</button></div><div class="mod-st">Watched ring: '+m3Count+' items selected (Illustration).</div>';
+    $('#mc-af').onclick=()=>{m3Count=Math.min(10,m3Count+1);renderModDetail(2);onSceneAction.m3&&onSceneAction.m3(false)};
+    $('#mc-ad').onclick=()=>{m3Count=Math.min(10,m3Count+1);renderModDetail(2);onSceneAction.m3&&onSceneAction.m3(true)};
+  }else if(idx===3){
+    c.innerHTML='<div class="row"><button type="button" class="btn sm '+(m4On?'on':'ghost')+'" id="mc-m4">'+(m4On?'Stop watching':'Start watching')+'</button></div><div class="mod-st '+(m4On?'':'warn')+'">'+(m4On?'Watching live (pink active bar).':'Paused: grey gap recorded honestly.')+' Gaps: '+m4Gaps+'</div>';
+    $('#mc-m4').onclick=()=>{m4On=!m4On;if(!m4On)m4Gaps++;renderModDetail(3);onSceneAction.m4&&onSceneAction.m4()};
+  }else if(idx===4){
+    c.innerHTML='<input id="m5-hi" value="'+$('#j-sha-in').value+'" aria-label="Module 05 SHA-256 input"><code class="hash-out" id="m5-ho"></code><div class="v-stack">'+[0,1,2].map(v=>'<span class="v-pill '+(v<=m5Ver?'active':'')+'">v'+(v+1)+'</span>').join('')+'</div>';
+    runSha($('#m5-hi').value,$('#m5-ho'));
+    $('#m5-hi').oninput=()=>{m5Ver=(m5Ver+1)%3;runSha($('#m5-hi').value,$('#m5-ho'));$$('#md-ctrl .v-pill').forEach((p,v)=>p.classList.toggle('active',v<=m5Ver))};
+  }else if(idx===5){
+    c.innerHTML='<div class="row"><button type="button" class="btn sm" id="mc-dd">Send 3 repeated alerts</button></div><div class="mod-st obs" id="mc-dd-st">6 Watchdog channels active (Illustration).</div>';
+    $('#mc-dd').onclick=()=>{$('#mc-dd-st').textContent='3 repeated alerts merged into 1 clean recorded event.';onSceneAction.m6&&onSceneAction.m6()};
+  }else if(idx===6){
+    c.innerHTML='<div class="row"><button type="button" class="btn sm '+(m7Match?'on':'ghost')+'" id="mc-m7">'+(m7Match?'Possible match':'USB plugged in only')+'</button></div><div class="mod-st '+(m7Match?'warn':'obs')+'">'+(m7Match?'Possible match only — does not prove who copied it.':'USB noticed; no matching file ID found.')+'</div>';
+    $('#mc-m7').onclick=()=>{m7Match=!m7Match;renderModDetail(6);onSceneAction.m7&&onSceneAction.m7()};
+  }else if(idx===7){
+    c.innerHTML='<code class="mono obs" id="m8-dr">'+driftText+'</code><div class="micro">Live comparison in your browser.</div>';
+  }else if(idx===8){
+    c.innerHTML='<div class="row"><button type="button" class="btn sm" id="mc-tp">Tamper</button><button type="button" class="btn sm ghost" id="mc-rs">Restore</button><button type="button" class="btn sm ghost" id="mc-vf">Verify</button><button type="button" class="btn sm ghost" id="mc-cp">Checkpoint</button></div><div class="mod-st '+(bad<0?'':'bad')+'" id="mc-cs">'+(bad<0?'All 9 blocks match. Checkpoint: block '+(cpBlock+1)+'.':'Mismatch at block 4! Later blocks broken. Checkpoint: block '+(cpBlock+1)+'.')+'</div>';
+    $('#mc-tp').onclick=()=>{bad=3;renderModDetail(8);onSceneAction.m9&&onSceneAction.m9()};
+    $('#mc-rs').onclick=()=>{bad=-1;renderModDetail(8);onSceneAction.m9&&onSceneAction.m9()};
+    $('#mc-vf').onclick=()=>{verifyPos=0;onSceneAction.m9vf&&onSceneAction.m9vf();$('#mc-cs').textContent=bad<0?'Verified: all 9 blocks match.':'Verified: mismatch found at block 4.'};
+    $('#mc-cp').onclick=()=>{cpBlock=(cpBlock+3)%9;renderModDetail(8);onSceneAction.m9cp&&onSceneAction.m9cp()};
+  }else if(idx===9){
+    c.innerHTML='<div class="row">'+[['all','All'],['obs','Observed'],['cor','Correlated'],['inf','Inferred']].map(([k,l])=>'<button type="button" class="btn sm '+(lfMode===k?'on':'ghost')+'" data-lf="'+k+'">'+l+'</button>').join('')+'</div><div class="micro">Illustration: filter highlights matching clues.</div>';
+    $$('[data-lf]').forEach(b=>b.onclick=()=>{lfMode=b.dataset.lf;renderModDetail(9);onSceneAction.m10&&onSceneAction.m10()});
+  }else{
+    c.innerHTML='<div class="row"><button type="button" class="btn sm" id="mc-st11">Next step</button></div><div class="steps">'+['Requested','Generated','Downloaded'].map((s,k)=>'<span class="'+(k===m11Stage?'cur':'')+'">'+s+'</span>').join('')+'</div>';
+    $('#mc-st11').onclick=()=>{m11Stage=(m11Stage+1)%3;renderModDetail(10);onSceneAction.m11&&onSceneAction.m11()};
+  }
+}
+renderModDetail(0);
+
+// Comparison controls
+function applyCompare(){
+  $$('[data-seg]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.seg===cmpSeg)));
+  $$('[data-chip]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.chip===cmpChip)));
+  $$('.cmp-row').forEach(r=>{
+    const show=!cmpChip||r.dataset.topic===cmpChip;
+    r.classList.toggle('hide',!show);
+    r.classList.toggle('focus-t',cmpSeg==='trad');
+    r.classList.toggle('focus-s',cmpSeg==='sw');
+  });
+  onSceneAction.cmp&&onSceneAction.cmp();
+}
+$$('[data-seg]').forEach(b=>b.onclick=()=>{cmpSeg=b.dataset.seg;applyCompare()});
+$$('[data-chip]').forEach(b=>b.onclick=()=>{cmpChip=cmpChip===b.dataset.chip?null:b.dataset.chip;applyCompare()});
+
+// Rules of Evidence stamps
+const STAMPS={
+  obs:['cy','OBSERVED: Seen directly—a file change or USB plug-in saved with an exact timestamp.'],
+  cor:['or','CORRELATED: Happened nearby—matching SHA-256 or close timing, flagged for review.'],
+  inf:['rd','INFERRED: Connected clue—drawn across multiple records; never treated as direct proof.'],
+  usb:['','A USB plug-in is not a copy. Connecting a drive only shows it was plugged in.'],
+  hash:['','Same file ID does not show a person. A matching SHA-256 shows identical content only.']
+};
+function setStamp(key){
+  const [cls,txt]=STAMPS[key];
+  $$('[data-stamp]').forEach(b=>b.classList.toggle('on',b.dataset.stamp===key));
+  const box=$('#stamp-box');
+  box.style.borderLeftColor=cls==='cy'?'var(--cy)':cls==='or'?'var(--or)':cls==='rd'?'var(--rd)':'var(--vi)';
+  box.textContent=txt;
+  onSceneAction.rule&&onSceneAction.rule(key);
+}
+$$('[data-stamp]').forEach(b=>b.onclick=()=>setStamp(b.dataset.stamp));
+
+// Bottom Chain-of-Custody Ribbon (6 blocks)
+const CH_META=[
+  {id:'#ch-hero',label:'A Start'},
+  {id:'#ch-journey',label:'B How it works'},
+  {id:'#ch-compare',label:'C Difference'},
+  {id:'#ch-modules',label:'D Modules'},
+  {id:'#ch-rules',label:'E Honesty'},
+  {id:'#ch-final',label:'F Access'}
+];
+function absTop(el){
+  const p=el.parentElement;
+  const t=(p&&p.classList.contains('pin-spacer'))?p:el;
+  return t.getBoundingClientRect().top+scrollY;
+}
+const custodyEl=$('#custody'),custBtns=[],custLinks=[];
+CH_META.forEach((c,i)=>{
+  if(i>0){const l=document.createElement('span');l.className='c-link';custodyEl.appendChild(l);custLinks.push(l)}
+  const b=document.createElement('button');b.type='button';b.className='cb';b.textContent=c.label;
+  b.setAttribute('aria-label','Jump to '+c.label);
+  b.onclick=()=>{const el=$(c.id);scrollTo({top:absTop(el),behavior:RM?'auto':'smooth'})};
+  custodyEl.appendChild(b);custBtns.push(b);
+});
+
+// Station HUD sync (Chapter B)
+const STATIONS=[
+  {t:'1. Pick a file or folder',d:'Choose the Windows file or folder you want SPILLWARE to watch.'},
+  {t:'2. Save its digital ID (SHA-256)',d:'SPILLWARE stores a unique fingerprint. Type below to see it change live.'},
+  {t:'3. Watch every real change',d:'Captures created, edited, renamed, deleted, and missing files automatically.'},
+  {t:'4. Lock the record & check the clock',d:'Links records in a hash chain and checks Windows time against a steady timer.'},
+  {t:'5. Spot USB drives & possible matches',d:'Checks files on plugged-in USB drives. Matching IDs are clues, never proof.'},
+  {t:'6. Build a clear PDF report',d:'Turns saved records into a report showing events, chain check, and limits.'}
+];
+function setStation(s){
+  if(s===curStation)return;curStation=s;
+  $$('.j-st').forEach((b,k)=>b.classList.toggle('on',k===s));
+  $('#j-title').textContent=STATIONS[s].t;
+  $('#j-desc').textContent=STATIONS[s].d;
+  $('#j-sha-wrap').hidden=(s!==1);
+  $('#j-dr-wrap').hidden=(s!==3);
+}
+$$('.j-st').forEach(b=>b.onclick=()=>{
+  const s=Number(b.dataset.st),sec=$('#ch-journey');
+  const y=absTop(sec)+(sec.offsetHeight-innerHeight)*(s/5);
+  scrollTo({top:y,behavior:RM?'auto':'smooth'});
+});
+
+// GSAP + ScrollTrigger (Pinned Modules + Hero reveals)
+$('#h1').innerHTML=$('#h1').textContent.split(' ').map(w=>'<span class="w">'+w+'</span>').join(' ');
+let modPinST=null;
+if(window.gsap&&window.ScrollTrigger&&!RM){
+  gsap.registerPlugin(ScrollTrigger);
+  gsap.from('#h1 .w',{y:42,opacity:0,duration:.8,stagger:.1,ease:'power3.out'});
+  if(innerWidth>800){
+    modPinST=ScrollTrigger.create({
+      trigger:'#ch-modules',start:'top top',end:'+=3600',pin:true,scrub:true,
+      onUpdate:self=>{const m=Math.min(10,Math.floor(self.progress*11));if(m!==curMod)renderModDetail(m)}
+    });
+  }
+}
+$$('#mod-idx button').forEach(b=>b.onclick=()=>{
+  const idx=Number(b.dataset.mod);
+  if(modPinST){
+    const targetY=modPinST.start+(modPinST.end-modPinST.start)*((idx+.5)/11);
+    scrollTo({top:targetY,behavior:'auto'});
+  }
+  renderModDetail(idx);
+});
+
+// Three.js Z-Axis Engine (White & Pink Palette) + Anchored Tag Projection + Culling
+let ok=1,R;
+try{if(!window.THREE)throw 0;R=new THREE.WebGLRenderer({canvas:$('#gl'),antialias:true,alpha:true})}
+catch{ok=0;$('#gl').hidden=true}
+
+// Tag overlay state
+const tagPills=$('#tag-pills'),tagLines=$('#tag-lines');
+const tagItems=[];
+function regTag(chFilter,obj,offset,label,shortLabel,detail,colorCls='cy',onClick=null){
+  const btn=document.createElement('button');
+  btn.type='button';btn.className='ev-tag '+colorCls;btn.setAttribute('aria-expanded','false');
+  btn.innerHTML='<span class="lbl"></span><span class="sub"></span>';
+  btn.querySelector('.lbl').textContent=innerWidth<=800?shortLabel:label;
+  btn.querySelector('.sub').textContent=detail;
+  btn.onclick=()=>{
+    const ex=btn.getAttribute('aria-expanded')==='true';
+    btn.setAttribute('aria-expanded',String(!ex));
+    if(onClick)onClick();
+  };
+  btn.hidden=true;tagPills.appendChild(btn);
+  const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+  line.setAttribute('stroke','rgba(219,39,119,.45)');line.setAttribute('stroke-width','1.2');
+  line.style.display='none';tagLines.appendChild(line);
+  tagItems.push({chFilter,obj,offset,label,shortLabel,btn,line});
+}
+
+if(ok){
+  const sc=new THREE.Scene();sc.fog=new THREE.Fog(0xfffbfd,14,48);
+  const cam=new THREE.PerspectiveCamera(50,1,.1,240);
+  const CL={vi:0xdb2777,li:0xec4899,ok:0x16a34a,cy:0x0284c7,or:0xd97706,rd:0xdc2626,gy:0xc4b0bd};
+  const edge=(g,c,o=1)=>new THREE.LineSegments(new THREE.EdgesGeometry(g),new THREE.LineBasicMaterial({color:c,transparent:true,opacity:o}));
+  const fill=(g,c,o)=>new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:o}));
+  const allGroups=[];
+  const makeGrp=z=>{const g=new THREE.Group();g.position.z=z;sc.add(g);allGroups.push(g);return g};
+  const disposeObj=o=>o.traverse(c=>{if(c.geometry)c.geometry.dispose();if(c.material)(Array.isArray(c.material)?c.material:[c.material]).forEach(m=>m.dispose())});
+
+  // 800 pink particles drifting in white space
+  {const n=800,a=new Float32Array(n*3);
+  for(let i=0;i<n;i++){a[i*3]=(Math.random()-.5)*74;a[i*3+1]=(Math.random()-.5)*42;a[i*3+2]=20-Math.random()*900}
+  const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(a,3));
+  sc.add(new THREE.Points(pg,new THREE.PointsMaterial({size:.15,color:0xf472b6,transparent:true,opacity:.55})))}
+
+  // A. Hero (Z = 0)
+  const gHero=makeGrp(0);gHero.position.x=4.2;
+  gHero.add(edge(new THREE.BoxGeometry(6.8,8.8,.6),CL.vi));
+  for(let k=0;k<7;k++){const m=fill(new THREE.BoxGeometry(4.6-(k%3)*1,.18,.1),CL.li,.65);m.position.set(-.7+(k%3)*.5,2.8-k*.85,.4);gHero.add(m)}
+  regTag(()=>curCh===0,gHero,new THREE.Vector3(0,4.6,0),'Monitored file','Monitored file','Watched file on your Windows PC.','li');
+
+  // B. 6 Journey Stations (Z = -48, -88, -128, -168, -208, -248)
+  const jZ=[-48,-88,-128,-168,-208,-248];
+  const j0=makeGrp(jZ[0]);j0.position.x=3.2;
+  j0.add(new THREE.Mesh(new THREE.TorusGeometry(4.5,.1,10,64),new THREE.MeshBasicMaterial({color:CL.vi})));
+  const j0Box=edge(new THREE.BoxGeometry(2.2,2.8,.4),CL.cy);j0.add(j0Box);
+  regTag(()=>curCh===1&&curStation===0,j0,new THREE.Vector3(2.4,2.8,0),'1. Pick file','1. Pick','You choose any Windows file or folder.','li');
+
+  const j1=makeGrp(jZ[1]),jBars=[],jHs=new Array(64).fill(1);j1.position.x=3.2;
+  const jRing=new THREE.Group();jRing.rotation.x=.55;j1.add(jRing);
+  for(let i=0;i<64;i++){const a=i/64*6.283,gm=new THREE.BoxGeometry(.45,1,.45);gm.translate(0,.5,0);const m=fill(gm,new THREE.Color().setHSL(.92-i/64*.15,.78,.56),.85);m.position.set(Math.cos(a)*5,0,Math.sin(a)*5);m.rotation.y=-a;jRing.add(m);jBars.push(m)}
+  regTag(()=>curCh===1&&curStation===1,j1,new THREE.Vector3(4.2,2.2,0),'2. File ID (SHA-256)','2. File ID','Unique digital fingerprint saved internally.','cy');
+
+  const j2=makeGrp(jZ[2]);j2.position.x=3.2;
+  j2.add(edge(new THREE.BoxGeometry(9,.5,.5),CL.vi));
+  const jBeam=fill(new THREE.BoxGeometry(.2,4.4,.2),CL.cy,.85);j2.add(jBeam);
+  regTag(()=>curCh===1&&curStation===2,j2,new THREE.Vector3(0,2.6,0),'3. Watch changes','3. Watch','Saves edits, renames, deletes, and missing files.','cy');
+
+  const j3=makeGrp(jZ[3]);j3.position.x=3.2;
+  for(let k=0;k<5;k++){const b=edge(new THREE.BoxGeometry(2,2,2),CL.vi);b.position.set(-5+k*2.5,Math.sin(k)*.6,0);j3.add(b)}
+  regTag(()=>curCh===1&&curStation===3,j3,new THREE.Vector3(2.5,2.2,0),'4. Lock + clock check','4. Lock','Chained in SQLite and checked against steady clock.','li');
+
+  const j4=makeGrp(jZ[4]);j4.position.x=3.2;
+  const jSrc=edge(new THREE.BoxGeometry(2.6,2.6,2.6),CL.vi);jSrc.position.x=-5.5;
+  const jUsb=edge(new THREE.BoxGeometry(3.4,1.1,1.8),CL.cy);jUsb.position.x=5.5;
+  const jCp=edge(new THREE.BoxGeometry(2,2,2),CL.or,.85);jCp.position.set(5.5,2.2,0);
+  const jPl=new THREE.Mesh(new THREE.SphereGeometry(.26,10,10),new THREE.MeshBasicMaterial({color:CL.or}));
+  j4.add(jSrc,jUsb,jCp,jPl,new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-4.2,0,0),new THREE.Vector3(3.8,0,0)]),new THREE.LineDashedMaterial({color:CL.or,dashSize:.4,gapSize:.3})));
+  regTag(()=>curCh===1&&curStation===4,jUsb,new THREE.Vector3(0,3.2,0),'5. USB clue','5. USB','USB plug-in + matching ID = possible match only.','or');
+
+  const j5=makeGrp(jZ[5]);j5.position.x=3.2;
+  const jSheet=edge(new THREE.BoxGeometry(5.2,6.8,.3),CL.vi);
+  j5.add(jSheet);
+  for(let k=0;k<5;k++){const l=fill(new THREE.BoxGeometry(3.6,.22,.1),k===4?CL.or:CL.li,.7);l.position.set(0,2-k*1,.25);j5.add(l)}
+  regTag(()=>curCh===1&&curStation===5,j5,new THREE.Vector3(2.8,3.2,0),'6. PDF report','6. Report','Built from saved records with honest limits.','li');
+
+  // C. Comparison (Z = -296)
+  const gCmp=makeGrp(-296),cmpTradG=new THREE.Group(),cmpSwG=new THREE.Group();
+  cmpTradG.position.x=-5.5;cmpSwG.position.x=5.5;
+  for(let k=0;k<6;k++){
+    const s=fill(new THREE.BoxGeometry(4.4,.42,1.6),CL.gy,.55);s.position.set((k%2?.3:-.3),2.6-k*1.05,0);
+    const se=edge(new THREE.BoxGeometry(4.4,.42,1.6),CL.gy,.9);se.position.copy(s.position);
+    cmpTradG.add(s,se);
+  }
+  const cPts=[],cNodes=[];
+  for(let k=0;k<5;k++){
+    const nd=new THREE.Mesh(new THREE.SphereGeometry(.52,14,14),new THREE.MeshBasicMaterial({color:k===2?CL.or:k%2?CL.cy:CL.vi}));
+    nd.position.set(Math.sin(k*1.3)*2,2.4-k*1.2,Math.cos(k));cmpSwG.add(nd);cPts.push(nd.position);cNodes.push(nd);
+  }
+  cmpSwG.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(cPts),new THREE.LineBasicMaterial({color:CL.vi})));
+  gCmp.add(cmpTradG,cmpSwG);
+  const chipIdxMap={Logging:0,USB:1,Tampering:2,Clock:3,Noise:4,Reports:2};
+  onSceneAction.cmp=()=>{
+    const hi=cmpChip?chipIdxMap[cmpChip]:-1;
+    cNodes.forEach((n,idx)=>n.scale.setScalar(hi<0||hi===idx?1.25:.65));
+  };
+  regTag(()=>curCh===2&&cmpSeg!=='sw',cmpTradG,new THREE.Vector3(0,3.2,0),'Traditional monitoring','Traditional','Separate log lines with no links or tamper checks.','vi');
+  regTag(()=>curCh===2&&cmpSeg!=='trad',cmpSwG,new THREE.Vector3(0,3.2,0),'SPILLWARE story','SPILLWARE','Connected events, USB clues, clock check, PDF report.','li');
+
+  // D. 11 Modules (Z = -344 - 40*m)
+  const mZ=Array.from({length:11},(_,i)=>-344-40*i);
+  const mg0=makeGrp(mZ[0]);
+  const dA=edge(new THREE.BoxGeometry(2.8,5,.4),CL.vi);dA.position.set(-2.8,0,1);
+  const dO=edge(new THREE.BoxGeometry(2.8,5,.4),CL.cy);dO.position.set(2.8,0,1);
+  const rA=fill(new THREE.BoxGeometry(3.6,4,3),CL.li,.38);rA.position.set(-2.8,0,-2.2);
+  const rO=fill(new THREE.BoxGeometry(3.2,3.4,3),CL.cy,.12);rO.position.set(2.8,0,-2.2);
+  mg0.add(dA,dO,rA,rO);
+  onSceneAction.m1=()=>{rA.material.opacity=m1Role==='admin'?.42:.06;rO.material.opacity=m1Role==='admin'?.12:.42};
+
+  const mg1=makeGrp(mZ[1]);
+  const hub=new THREE.Mesh(new THREE.IcosahedronGeometry(1.3,0),new THREE.MeshBasicMaterial({color:CL.vi,wireframe:true}));
+  mg1.add(hub);
+  const m2Nodes=[0,1,2].map(k=>{
+    const og=new THREE.Group(),sp=new THREE.Mesh(new THREE.SphereGeometry(.6,12,12),new THREE.MeshBasicMaterial({color:CL.cy,transparent:true}));
+    og.add(sp);
+    const sats=[0,1,2].map(s=>{const bx=new THREE.Mesh(new THREE.BoxGeometry(.4,.4,.4),new THREE.MeshBasicMaterial({color:CL.li,transparent:true}));bx.position.set(Math.cos(s*2.1)*1.3,Math.sin(s*2.1)*1.3,0);og.add(bx);return bx});
+    mg1.add(og);return{og,sp,sats};
+  });
+  onSceneAction.m2=()=>m2Nodes.forEach((o,k)=>{const sel=k===m2Owner;o.sp.material.color.setHex(sel?CL.vi:CL.gy);o.sp.material.opacity=sel?1:.45;o.sats.forEach(s=>s.material.opacity=sel?.95:.25)});
+  onSceneAction.m2();
+
+  const mg2=makeGrp(mZ[2]);
+  const m3R=new THREE.Mesh(new THREE.TorusGeometry(4.6,.1,10,64),new THREE.MeshBasicMaterial({color:CL.vi}));m3R.rotation.x=1.2;mg2.add(m3R);
+  const m3It=[];
+  const addM3=isDir=>{if(m3It.length>=10){const old=m3It.shift();mg2.remove(old.m);disposeObj(old.m)}const m=edge(isDir?new THREE.BoxGeometry(1.2,.8,.9):new THREE.BoxGeometry(.7,.9,.22),isDir?CL.cy:CL.vi);const a=Math.random()*6.28;m.position.set(Math.cos(a)*2.5,4.2,Math.sin(a)*2.5);mg2.add(m);m3It.push({m,ty:(Math.random()-.5)*.8})};
+  addM3(false);addM3(true);onSceneAction.m3=addM3;
+
+  const mg3=makeGrp(mZ[3]);
+  const m4Beam=fill(new THREE.BoxGeometry(.18,4,.18),CL.vi,.85);mg3.add(m4Beam);
+  const m4Segs=[];
+  onSceneAction.m4=()=>{while(m4Segs.length){const s=m4Segs.pop();mg3.remove(s);disposeObj(s)}const pat=m4On?(m4Gaps?[1,0,1]:[1]):[1,0];const w=10/pat.length;pat.forEach((on,i)=>{const b=fill(new THREE.BoxGeometry(w-.2,on?.85:.4,.5),on?CL.li:CL.gy,on?.75:.55);b.position.set(-5+w*(i+.5),0,0);mg3.add(b);m4Segs.push(b)});m4Beam.visible=m4On&&!RM};
+  onSceneAction.m4();
+
+  const mg4=makeGrp(mZ[4]),m5Bars=[],m5Hs=new Array(64).fill(1);
+  const m5Ring=new THREE.Group();m5Ring.rotation.x=.55;mg4.add(m5Ring);
+  for(let i=0;i<64;i++){const a=i/64*6.283,gm=new THREE.BoxGeometry(.42,1,.42);gm.translate(0,.5,0);const m=fill(gm,new THREE.Color().setHSL(.92-i/64*.15,.78,.56),.85);m.position.set(Math.cos(a)*4.8,0,Math.sin(a)*4.8);m.rotation.y=-a;m5Ring.add(m);m5Bars.push(m)}
+  const m5Plates=[0,1,2].map(v=>{const p=edge(new THREE.BoxGeometry(2.4,.26,1.6),v===0?CL.vi:CL.cy);p.position.set(0,3+v*.65,0);mg4.add(p);return p});
+
+  const mg5=makeGrp(mZ[5]);
+  const fn=edge(new THREE.ConeGeometry(3.8,4.6,8,1,true),CL.vi,.85);fn.rotation.x=Math.PI;fn.position.y=.5;
+  const ob=edge(new THREE.BoxGeometry(1.6,1,1),CL.ok);ob.position.y=-3.2;mg5.add(fn,ob);
+  let ddAnim=0;
+  const ddOrbs=[0,1,2].map(()=>{const o=new THREE.Mesh(new THREE.SphereGeometry(.34,10,10),new THREE.MeshBasicMaterial({color:CL.or}));o.visible=false;mg5.add(o);return o});
+  onSceneAction.m6=()=>{ddAnim=1};
+
+  const mg6=makeGrp(mZ[6]);
+  const uSrc=edge(new THREE.BoxGeometry(2.6,2.6,2.6),CL.vi);uSrc.position.x=-5.5;
+  const uUsb=edge(new THREE.BoxGeometry(3.5,1,1.8),CL.cy);uUsb.position.x=5.5;
+  const uCp=edge(new THREE.BoxGeometry(2,2,2),CL.or,.85);uCp.position.set(5.5,2.2,0);
+  const uPl=new THREE.Mesh(new THREE.SphereGeometry(.26,10,10),new THREE.MeshBasicMaterial({color:CL.or}));
+  mg6.add(uSrc,uUsb,uCp,uPl);
+  onSceneAction.m7=()=>{uCp.visible=m7Match;uPl.material.color.setHex(m7Match?CL.or:CL.cy)};
+
+  const mg7=makeGrp(mZ[7]);
+  const mkT=(r,c)=>{const g=new THREE.Group();g.add(new THREE.Mesh(new THREE.TorusGeometry(r,.05,8,80),new THREE.MeshBasicMaterial({color:c})));const d=new THREE.Mesh(new THREE.SphereGeometry(.28,10,10),new THREE.MeshBasicMaterial({color:c}));d.position.x=r;g.add(d);mg7.add(g);return g};
+  const o8=mkT(5.2,CL.cy),i8=mkT(3.6,CL.vi);
+
+  const mg8=makeGrp(mZ[8]),bl=[],lk=[];
+  for(let i=0;i<9;i++){const gm=new THREE.BoxGeometry(1.8,1.8,1.8),e=edge(gm,CL.ok),f=fill(gm,CL.ok,.16),g=new THREE.Group();g.add(e,f);g.position.set(-10+i*2.5,Math.sin(i*.8)*.9,(i%2)*-1.1);mg8.add(g);bl.push({g,e,f})}
+  for(let i=0;i<8;i++){const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints([bl[i].g.position,bl[i+1].g.position]),new THREE.LineBasicMaterial({color:CL.vi}));mg8.add(l);lk.push(l)}
+  const cpMk=edge(new THREE.OctahedronGeometry(.7,0),CL.cy),vfOrb=new THREE.Mesh(new THREE.SphereGeometry(.4,12,12),new THREE.MeshBasicMaterial({color:CL.cy}));
+  vfOrb.visible=false;mg8.add(cpMk,vfOrb);
+  onSceneAction.m9=()=>{bl.forEach((b,i)=>{const c=bad<0||i<bad?CL.ok:i===bad?CL.rd:CL.or;b.e.material.color.setHex(c);b.f.material.color.setHex(c)});lk.forEach((l,i)=>l.material.color.setHex(bad>=0&&i>=bad-1?CL.rd:CL.vi))};
+  onSceneAction.m9cp=()=>{cpMk.position.copy(bl[cpBlock].g.position);cpMk.position.y+=1.8};
+  onSceneAction.m9vf=()=>{verifyPos=0;vfOrb.visible=true};
+  onSceneAction.m9();onSceneAction.m9cp();
+
+  const mg9=makeGrp(mZ[9]),m10Nodes=[],m10Pts=[];
+  for(let i=0;i<36;i++){const y=1-i/35*2,r=Math.sqrt(1-y*y),a=i*2.4,tag=i%13===5?'inf':i%7===3?'cor':'obs';const c=tag==='inf'?CL.rd:tag==='cor'?CL.or:CL.cy;const m=new THREE.Mesh(new THREE.SphereGeometry(i%9===0?.38:.2,10,10),new THREE.MeshBasicMaterial({color:c,transparent:true}));m.position.set(Math.cos(a)*r*5.8,y*5.8,Math.sin(a)*r*5.8);mg9.add(m);m10Nodes.push({m,tag});m10Pts.push(m.position)}
+  {const ps=[];for(let i=0;i<36;i++){if(i%6===0)ps.push(new THREE.Vector3(),m10Pts[i]);ps.push(m10Pts[i],m10Pts[(i*7+3)%36])}mg9.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(ps),new THREE.LineBasicMaterial({color:CL.vi,transparent:true,opacity:.45})))}
+  onSceneAction.m10=()=>m10Nodes.forEach(({m,tag})=>{const on=lfMode==='all'||lfMode===tag;m.material.opacity=on?1:.15;m.scale.setScalar(on?1:.65)});
+
+  const mg10=makeGrp(mZ[10]),rPcs=[];
+  for(let p=0;p<8;p++){const row=Math.floor(p/2),col=p%2,pm=fill(new THREE.BoxGeometry(2.1,.85,.16),p%2?CL.li:CL.cy,.55),pg=new THREE.Group();pg.add(pm,edge(new THREE.BoxGeometry(2.1,.85,.16),CL.vi));const tx=(col-.5)*2.4,ty=(1.5-row)*1.1,sx=(col-.5)*6.5,sy=(1.5-row)*2.6,sz=(p%3-1)*2.6;pg.position.set(sx,sy,sz);mg10.add(pg);rPcs.push({pg,pm,sx,sy,sz,tx,ty})}
+  onSceneAction.m11=()=>rPcs.forEach(p=>p.pm.material.color.setHex(m11Stage===2?CL.vi:CL.cy));
+
+  // E. Rules of Evidence Cluster (Z = -792)
+  const gRules=makeGrp(-792);gRules.position.x=3.5;
+  const rNodes=[
+    {key:'obs',pos:[-2.5,2.2,0],c:CL.cy,lbl:'OBSERVED',short:'Observed',det:'Seen directly with exact time.'},
+    {key:'cor',pos:[2.4,1.2,1],c:CL.or,lbl:'CORRELATED',short:'Correlated',det:'Matched timing or SHA-256 clue.'},
+    {key:'inf',pos:[-1.2,-2.2,1.2],c:CL.rd,lbl:'INFERRED',short:'Inferred',det:'Combined clue for human review.'},
+    {key:'usb',pos:[2.6,-2.1,-1],c:CL.vi,lbl:'USB != Copy',short:'USB != Copy',det:'Plug-in alone is not a copy.'},
+    {key:'hash',pos:[0,0,-1.5],c:CL.li,lbl:'Hash != Person',short:'Hash != Person',det:'Same ID shows content, not who.'}
+  ];
+  const rMeshes=[];
+  rNodes.forEach(rn=>{
+    const m=new THREE.Mesh(new THREE.SphereGeometry(.65,16,16),new THREE.MeshBasicMaterial({color:rn.c}));
+    m.position.set(...rn.pos);gRules.add(m);rMeshes.push({m,key:rn.key});
+    regTag(()=>curCh===4,m,new THREE.Vector3(0,.9,0),rn.lbl,rn.short,rn.det,rn.c===CL.cy?'cy':rn.c===CL.or?'or':rn.c===CL.rd?'rd':rn.c===CL.li?'li':'vi',()=>setStamp(rn.key));
+  });
+  onSceneAction.rule=k=>rMeshes.forEach(rm=>rm.m.scale.setScalar(rm.key===k?1.45:.9));
+  onSceneAction.rule('obs');
+
+  // F. Final Call (Z = -840)
+  const gFinal=makeGrp(-840);
+  gFinal.add(edge(new THREE.IcosahedronGeometry(5.8,1),CL.li,.75));
+  gFinal.add(edge(new THREE.IcosahedronGeometry(2.8,0),CL.vi,.75));
+
+  // Resize & Pointer parallax + Raycaster for Chapter E 3D node hover/tap
+  let mx=0,my=0;
+  const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();
+  function hitRuleNode(e){
+    if(curCh!==4||!gRules.visible)return;
+    ptr.set((e.clientX/innerWidth)*2-1,-(e.clientY/innerHeight)*2+1);
+    ray.setFromCamera(ptr,cam);
+    const hits=ray.intersectObjects(rMeshes.map(r=>r.m),false);
+    if(hits.length){
+      const found=rMeshes.find(r=>r.m===hits[0].object);
+      if(found)setStamp(found.key);
+    }
+  }
+  addEventListener('pointermove',e=>{mx=e.clientX/innerWidth-.5;my=e.clientY/innerHeight-.5;hitRuleNode(e)});
+  addEventListener('click',e=>{if(e.target===R.domElement)hitRuleNode(e)});
+  function size(){
+    R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight,false);
+    cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();
+    tagItems.forEach(t=>t.btn.querySelector('.lbl').textContent=innerWidth<=800?t.shortLabel:t.label);
+  }
+  addEventListener('resize',size);size();
+
+  // Compute camera target Z, X from scroll position
+  const secs=$$('main section.sec');
+  function targetCamFromScroll(){
+    const y=scrollY,mid=y+innerHeight*.45;
+    let ch=0;for(let i=0;i<secs.length;i++){if(absTop(secs[i])<=mid)ch=i}
+    curCh=ch;
+    $('#hdr').classList.toggle('frosted',y>24);
+    custBtns.forEach((b,i)=>{b.classList.toggle('cur',i===ch);b.classList.toggle('done',i<ch);if(i===ch)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')});
+    custLinks.forEach((l,i)=>l.classList.toggle('done',i<ch));
+
+    let tz=0,tx=0,td=15;
+    if(ch===0){tz=0;tx=0}
+    else if(ch===1){
+      const s=$('#ch-journey'),p=Math.min(1,Math.max(0,(y-absTop(s))/Math.max(1,s.offsetHeight-innerHeight)));
+      setStation(Math.min(5,Math.floor(p*6)));
+      tz=-48-p*200;tx=innerWidth>800?-1.5:0;
+    }else if(ch===2){
+      tz=-296;
+      const baseOff=innerWidth>800?-6.0:0;
+      tx=(cmpSeg==='trad'?-5.5:cmpSeg==='sw'?5.5:0)+baseOff;
+      td=cmpSeg==='both'?(innerWidth>800?21:27):15;
+    }else if(ch===3){
+      tz=mZ[curMod];tx=0;td=innerWidth>800?15:18;
+    }else if(ch===4){
+      tz=-792;tx=innerWidth>800?-1.4:0;
+    }else{
+      tz=-840;tx=0;
+    }
+    return{tx,tz,td};
+  }
+
+  let cx=0,cz=0,cd=15,prevTs=0;
+  const vProj=new THREE.Vector3();
+  function projectTags(){
+    const vis=[];
+    const minY=74,maxY=innerHeight-(innerWidth<=800?200:105);
+    tagItems.forEach(t=>{
+      if(!t.chFilter()){t.btn.hidden=true;t.line.style.display='none';return}
+      t.obj.updateWorldMatrix(true,false);
+      vProj.copy(t.offset).applyMatrix4(t.obj.matrixWorld).project(cam);
+      if(vProj.z>1||vProj.z<-1){t.btn.hidden=true;t.line.style.display='none';return}
+      const sx=(vProj.x*.5+.5)*innerWidth,sy=(-vProj.y*.5+.5)*innerHeight;
+      if(sx<-40||sx>innerWidth+40||sy<minY-60||sy>innerHeight){t.btn.hidden=true;t.line.style.display='none';return}
+      const lx=Math.min(innerWidth-190,Math.max(16,sx+(sx>innerWidth*.6?-170:22)));
+      const ly=Math.min(maxY,Math.max(minY,sy-28));
+      vis.push({t,sx,sy,lx,ly});
+    });
+    vis.sort((a,b)=>a.ly-b.ly);
+    for(let i=1;i<vis.length;i++){
+      const prev=vis[i-1],cur=vis[i];
+      if(Math.abs(cur.lx-prev.lx)<180&&cur.ly-prev.ly<36){
+        cur.ly=Math.min(maxY,prev.ly+36);
+      }
+    }
+    vis.forEach(({t,sx,sy,lx,ly})=>{
+      t.btn.hidden=false;t.btn.style.transform='translate('+Math.round(lx)+'px,'+Math.round(ly)+'px)';
+      t.line.style.display='block';
+      t.line.setAttribute('x1',Math.round(sx));t.line.setAttribute('y1',Math.round(sy));
+      t.line.setAttribute('x2',Math.round(lx));t.line.setAttribute('y2',Math.round(ly+12));
+    });
+  }
+
+  function frame(ts){
+    requestAnimationFrame(frame);
+    const dt=prevTs?Math.min(.1,Math.max(.001,(ts-prevTs)/1000)):.016;prevTs=ts;
+    const t=RM?0:ts/1000,k=RM?1:1-Math.pow(.0015,dt);
+    const {tx,tz,td}=targetCamFromScroll();
+    cx+=(tx-cx)*k;cz+=(tz-cz)*k;cd+=(td-cd)*k;
+    const wy=innerWidth>800?0:1.6;
+    cam.position.set(cx+mx*.8,wy+my*.5,cz+cd);
+    cam.lookAt(cx,wy,cz);
+
+    allGroups.forEach(g=>{const dz=g.position.z-cz;g.visible=dz<=6&&dz>=-34});
+
+    if(gHero.visible){gHero.rotation.y=t*.2;gHero.rotation.x=Math.sin(t*.4)*.07}
+    if(j0.visible){j0Box.rotation.y=t*.35}
+    if(j1.visible){jRing.rotation.y=t*.28;jBars.forEach((m,i)=>{jHs[i]+=((.4+nib[i]*.35)-jHs[i])*k;m.scale.y=jHs[i]})}
+    if(j2.visible&&!RM){jBeam.position.x=-4.5+((t*.55)%1)*9}
+    if(j4.visible){jPl.position.x=-4.2+((t*.45)%1)*8;jPl.visible=!RM}
+    if(j5.visible){j5.rotation.y=Math.sin(t*.3)*.2}
+    if(gCmp.visible){cmpSwG.rotation.y=Math.sin(t*.4)*.15}
+    if(mg0.visible){mg0.rotation.y=Math.sin(t*.3)*.1}
+    if(mg1.visible){hub.rotation.y=t*.25;m2Nodes.forEach((o,idx)=>{const a=t*.35+idx*2.09;o.og.position.set(Math.cos(a)*4.5,Math.sin(a)*1.1,Math.sin(a)*3)})}
+    if(mg2.visible){m3R.rotation.z=t*.2;m3It.forEach(it=>{it.m.position.y+=(it.ty-it.m.position.y)*k;it.m.rotation.y=t*.4})}
+    if(mg3.visible&&m4On&&!RM){m4Beam.position.x=-4.5+((t*.55)%1)*9}
+    if(mg4.visible){m5Ring.rotation.y=t*.25;m5Bars.forEach((m,i)=>{m5Hs[i]+=((.4+nib[i]*.35)-m5Hs[i])*k;m.scale.y=m5Hs[i]});m5Plates.forEach((p,v)=>p.visible=v<=m5Ver)}
+    if(mg5.visible&&ddAnim>0){ddAnim+=RM?.15:.028;ddOrbs.forEach((o,idx)=>{o.visible=true;const p=Math.min(1,ddAnim);o.position.set((-1.8+idx*1.8)*(1-p),4-p*7.2,0)});if(ddAnim>=1){ddAnim=0;ddOrbs.forEach(o=>o.visible=false)}}
+    if(mg6.visible){uSrc.rotation.y=uUsb.rotation.y=uCp.rotation.y=t*.25;uPl.position.x=-4.2+((t*.45)%1)*8;uPl.visible=!RM}
+    if(mg7.visible){o8.rotation.z=t*.4;i8.rotation.z+=((t*.4+(Math.floor(t/4)%2?-.9:0))-i8.rotation.z)*(RM?1:.06);mg7.rotation.x=.9}
+    if(mg8.visible){bl.forEach((o,j)=>{if(bad<0||j<bad)o.f.material.opacity=.12+.1*Math.sin(t*2-j*.7);o.g.rotation.y=t*.25+j*.2});cpMk.rotation.y=t*.5;if(verifyPos>=0){verifyPos+=RM?1:.18;const lim=bad>=0?bad:8.5,idx=Math.min(8,Math.floor(verifyPos));vfOrb.position.copy(bl[idx].g.position);vfOrb.position.y+=1.4;vfOrb.material.color.setHex(bad>=0&&idx>=bad?CL.rd:CL.cy);if(verifyPos>=lim){verifyPos=-1;setTimeout(()=>{if(verifyPos<0)vfOrb.visible=false},800)}}}
+    if(mg9.visible){mg9.rotation.y=t*.14}
+    if(mg10.visible){const g=m11Stage>=1?1:0;rPcs.forEach(p=>{p.pg.position.x+=((g?p.tx:p.sx)-p.pg.position.x)*k;p.pg.position.y+=((g?p.ty:p.sy)-p.pg.position.y)*k;p.pg.position.z+=((g?0:p.sz)-p.pg.position.z)*k})}
+    if(gRules.visible){gRules.rotation.y=Math.sin(t*.25)*.15}
+    if(gFinal.visible){gFinal.rotation.y=t*.16;gFinal.rotation.x=t*.08}
+
+    projectTags();
+    R.render(sc,cam);
+  }
+  requestAnimationFrame(frame);
+}else{
+  const secs=$$('main section.sec');
+  const sync=()=>{
+    const y=scrollY,mid=y+innerHeight*.45;
+    let ch=0;for(let i=0;i<secs.length;i++){if(absTop(secs[i])<=mid)ch=i}
+    $('#hdr').classList.toggle('frosted',y>24);
+    custBtns.forEach((b,i)=>{b.classList.toggle('cur',i===ch);b.classList.toggle('done',i<ch)});
+    custLinks.forEach((l,i)=>l.classList.toggle('done',i<ch));
+    if(ch===1){const s=$('#ch-journey'),p=Math.min(1,Math.max(0,(y-absTop(s))/Math.max(1,s.offsetHeight-innerHeight)));setStation(Math.min(5,Math.floor(p*6)))}
+  };
+  addEventListener('scroll',sync,{passive:true});addEventListener('resize',sync);sync();
+}
+</script></body></html>

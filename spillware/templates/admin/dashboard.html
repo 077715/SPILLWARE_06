@@ -1,0 +1,262 @@
+{% extends "base.html" %}
+{% from "components/badges.html" import session_badge %}
+{% block title %}Admin — People &amp; Watched Files{% endblock %}
+{% block page_title %}Admin Home: People &amp; Watched Files{% endblock %}
+{% block page_subtitle %}Approve new File Owner accounts, see who is watching files right now, and check what is being tracked.{% endblock %}
+
+{% block content %}
+<div class="sw-stat-strip sw-animate-in">
+  <div class="sw-stat-box">
+    <div class="sw-stat-label">File Owners</div>
+    <div class="sw-stat-value">{{ stats.total_owners }}</div>
+  </div>
+  <div class="sw-stat-box" style="border-left-color: var(--sw-possible);">
+    <div class="sw-stat-label">Waiting for Approval</div>
+    <div class="sw-stat-value" style="color: var(--sw-possible);">{{ stats.pending_owners }}</div>
+  </div>
+  <div class="sw-stat-box" style="border-left-color: var(--sw-success);">
+    <div class="sw-stat-label">Watching Right Now</div>
+    <div class="sw-stat-value" style="color: var(--sw-success);">{{ stats.live_monitors }}</div>
+  </div>
+  <div class="sw-stat-box" style="border-left-color: var(--sw-observed);">
+    <div class="sw-stat-label">Watched Files &amp; Folders</div>
+    <div class="sw-stat-value" style="color: var(--sw-observed);">{{ stats.active_targets }}</div>
+  </div>
+  <div class="sw-stat-box" style="border-left-color: var(--sw-pink);">
+    <div class="sw-stat-label">Saved Reports</div>
+    <div class="sw-stat-value" style="color: var(--sw-pink);">{{ stats.total_reports }}</div>
+  </div>
+</div>
+
+{% if pending_admins %}
+<div class="sw-panel mb-4 sw-animate-in" style="border-color: var(--sw-pink);">
+  <div class="sw-panel-header">
+    <h2 class="sw-panel-title">New Admin Requests ({{ pending_admins|length }})</h2>
+    <span class="sw-badge sw-badge-confirmed">ADMIN REVIEW</span>
+  </div>
+  <p class="small text-secondary mb-3">Only approve people you trust to manage accounts and view all activity.</p>
+  <div class="table-responsive">
+    <table class="sw-table">
+      <thead>
+        <tr><th>Person</th><th>Email</th><th>Requested On (UTC)</th><th>Action</th></tr>
+      </thead>
+      <tbody>
+        {% for pa in pending_admins %}
+        <tr>
+          <td><strong>{{ pa.full_name }}</strong> <span class="small text-secondary">@{{ pa.username }}</span></td>
+          <td>{{ pa.email }}</td>
+          <td class="mono">{{ pa.created_at[:19] }}</td>
+          <td class="d-flex gap-2">
+            <form method="post" action="{{ url_for('admin.approve_owner', owner_id=pa.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-sw-primary btn-sm">Approve Admin</button>
+            </form>
+            <form method="post" action="{{ url_for('admin.reject_owner', owner_id=pa.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-sw-accent btn-sm">Reject</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% if pending_owners %}
+<div class="sw-panel mb-4 sw-animate-in" style="border-color: var(--sw-possible);">
+  <div class="sw-panel-header">
+    <h2 class="sw-panel-title">Pending File Owner Approvals ({{ pending_owners|length }})</h2>
+    <span class="sw-badge sw-badge-pending">NEEDS APPROVAL</span>
+  </div>
+  <p class="small text-secondary mb-3">New File Owners cannot sign in until you approve their account here.</p>
+  <div class="table-responsive">
+    <table class="sw-table">
+      <thead>
+        <tr>
+          <th>Person</th>
+          <th>Email</th>
+          <th>Requested On (UTC)</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in pending_owners %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ p.full_name }}</div>
+            <div class="small text-secondary">@{{ p.username }}</div>
+          </td>
+          <td>{{ p.email }}</td>
+          <td class="mono">{{ p.created_at[:19] }}</td>
+          <td class="d-flex gap-2">
+            <form method="post" action="{{ url_for('admin.approve_owner', owner_id=p.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-sw-primary btn-sm">Approve Owner</button>
+            </form>
+            <form method="post" action="{{ url_for('admin.reject_owner', owner_id=p.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-sw-accent btn-sm">Reject</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="sw-panel mb-4 sw-animate-in sw-spotlight">
+  <div class="sw-panel-header flex-wrap">
+    <h2 class="sw-panel-title">All File Owners &amp; Activity Summary</h2>
+    <form method="get" action="{{ url_for('admin.dashboard') }}" class="d-flex gap-2 flex-wrap">
+      <input type="search" name="q" value="{{ q }}" class="form-control form-control-sm" style="width: 190px;" placeholder="Search name or email...">
+      <select name="status" class="form-select form-select-sm" style="width: 185px;">
+        <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All File Owners</option>
+        <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>Waiting Approval</option>
+        <option value="approved" {% if status_filter == 'approved' %}selected{% endif %}>Approved Only</option>
+        <option value="active_monitoring" {% if status_filter == 'active_monitoring' %}selected{% endif %}>Watching Live</option>
+        <option value="disabled" {% if status_filter == 'disabled' %}selected{% endif %}>Disabled / Rejected</option>
+      </select>
+      <button type="submit" class="btn btn-sw-outline btn-sm">Filter</button>
+    </form>
+  </div>
+
+  <div class="table-responsive">
+    <table class="sw-table">
+      <thead>
+        <tr>
+          <th>File Owner</th>
+          <th>Account Status</th>
+          <th>Files Watched</th>
+          <th>Changes Logged</th>
+          <th>USB Clues</th>
+          <th>Reports</th>
+          <th>Watching</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for owner in owners %}
+        <tr>
+          <td>
+            <div class="fw-semibold">{{ owner.full_name }}</div>
+            <div class="small text-secondary">@{{ owner.username }} &middot; {{ owner.email }}</div>
+          </td>
+          <td>
+            <span class="sw-badge sw-badge-{{ owner.approval_status }}">{{ owner.approval_status|upper }}</span>
+            {% if owner.approval_status == 'approved' and not owner.is_active %}
+              <span class="sw-badge sw-badge-error ms-1">DISABLED</span>
+            {% endif %}
+          </td>
+          <td>{{ owner.target_count }}</td>
+          <td>{{ owner.event_count }}</td>
+          <td>{{ owner.copytrace_count }}</td>
+          <td>{{ owner.report_count }}</td>
+          <td>{{ session_badge(owner.effective_monitor_status) }}</td>
+          <td class="d-flex gap-2 flex-wrap">
+            {% if owner.approval_status == 'pending' %}
+              <form method="post" action="{{ url_for('admin.approve_owner', owner_id=owner.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sw-primary btn-sm">Approve</button>
+              </form>
+              <form method="post" action="{{ url_for('admin.reject_owner', owner_id=owner.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sw-accent btn-sm">Reject</button>
+              </form>
+            {% else %}
+              <a class="btn btn-sw-outline btn-sm" href="{{ url_for('admin.investigations', owner_id=owner.id) }}">View Timeline</a>
+              {% if owner.approval_status == 'approved' %}
+                <form method="post" action="{{ url_for('admin.toggle_owner', owner_id=owner.id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-sw-outline btn-sm">
+                    {{ 'Disable' if owner.is_active else 'Enable' }}
+                  </button>
+                </form>
+              {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="8" class="text-secondary">No File Owners match this filter. People can sign up from the Homepage Register button.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="sw-panel sw-animate-in">
+  <div class="sw-panel-header">
+    <h2 class="sw-panel-title">Files &amp; Folders Being Watched</h2>
+    <span class="small text-secondary">{{ owner_targets|length }} watched item(s)</span>
+  </div>
+  <div class="table-responsive">
+    <table class="sw-table">
+      <thead>
+        <tr>
+          <th>Owner</th>
+          <th>File or Folder Path</th>
+          <th>Status</th>
+          <th>Live Watcher</th>
+          <th>Saved Versions &amp; Events</th>
+          <th>Latest Digital ID (SHA-256)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in owner_targets %}
+        <tr>
+          <td>@{{ t.owner_username }}</td>
+          <td>
+            <div class="fw-semibold">{{ t.label or t.target_path }}</div>
+            <div class="mono text-secondary">{{ t.target_path }}</div>
+          </td>
+          <td>
+            {% if t.is_active %}
+              <span class="sw-badge sw-badge-active">WATCHED ({{ t.target_type|upper }})</span>
+            {% else %}
+              <span class="sw-badge sw-badge-stopped">ARCHIVED</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if t.is_active and t.owner_monitoring_live %}
+              <span class="sw-badge sw-badge-active">RUNNING</span>
+            {% else %}
+              <span class="sw-badge sw-badge-stopped">PAUSED</span>
+            {% endif %}
+          </td>
+          <td>{{ t.version_count }} ver &middot; {{ t.event_count }} ev</td>
+          <td>
+            {% if t.latest_sha256 %}
+              <span class="sw-sha-pill" data-full-hash="{{ t.latest_sha256 }}" title="{{ t.latest_sha256 }}">{{ t.latest_sha256[:10] }}...{{ t.latest_sha256[-4:] }}</span>
+            {% else %}
+              <span class="small text-secondary">Waiting</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-secondary">No File Owners have added files or folders yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if owners %}
+<div class="sw-panel mt-4 sw-animate-in sw-spotlight">
+  <div class="sw-panel-header">
+    <h2 class="sw-panel-title">Activity Chart by File Owner</h2>
+  </div>
+  <div id="admin-owners-chart" class="sw-echarts-box" style="height: 250px; min-height: 250px;"></div>
+  <script id="admin-owners-data" type="application/json">{{ owners|tojson }}</script>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/echarts-forensics.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% from "components/badges.html" import honesty_badge, session_badge %}
+{% block title %}Live Watching{% endblock %}
+{% block page_title %}Live File Watching &amp; Gaps{% endblock %}
+{% block page_subtitle %}Start or stop watching your selected files and view every recorded change and paused interval.{% endblock %}
+
+{% block content %}
+<div class="sw-panel mb-4 sw-animate-in">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div>
+      <div class="small text-secondary text-uppercase">File Watcher Status</div>
+      <div class="d-flex align-items-center gap-3 mt-1">
+        {% if is_monitoring_active %}
+          <span id="live-monitor-badge" class="sw-badge sw-badge-active">ACTIVE (WATCHDOG RUNNING)</span>
+        {% elif latest_session and latest_session.status in ('interrupted', 'error') %}
+          <span id="live-monitor-badge" class="sw-badge sw-badge-{{ latest_session.status }}">{{ latest_session.status|upper }}</span>
+        {% else %}
+          <span id="live-monitor-badge" class="sw-badge sw-badge-stopped">STOPPED</span>
+        {% endif %}
+        <span class="small text-secondary">Watched Items: <strong>{{ active_targets_count }}</strong></span>
+        {% if latest_session %}
+          <span class="small text-secondary mono">Last session #{{ latest_session.id }} started {{ latest_session.started_at[:19] }} UTC</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="d-flex gap-2 flex-wrap">
+      <form method="post" action="{{ url_for('owner.rescan_targets') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('owner.monitoring') }}">
+        <button type="submit" class="btn btn-sw-outline" {% if active_targets_count == 0 %}disabled{% endif %}>
+          Check Changes Now
+        </button>
+      </form>
+      <form method="post" action="{{ url_for('owner.start_monitoring') }}" data-loading-text="Starting...">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sw-primary" {% if is_monitoring_active or active_targets_count == 0 %}disabled{% endif %}>
+          Start Watching
+        </button>
+      </form>
+      <form method="post" action="{{ url_for('owner.stop_monitoring') }}" data-loading-text="Stopping...">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sw-accent" {% if not is_monitoring_active %}disabled{% endif %}>
+          Stop Watching
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7 sw-animate-in">
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Live File Change Feed ({{ total_events }})</h2>
+        <span class="small text-secondary">Refreshes every 3s</span>
+      </div>
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead>
+            <tr>
+              <th>When (UTC)</th>
+              <th>Change</th>
+              <th>File Path</th>
+              <th>Digital ID (SHA-256)</th>
+              <th>Details</th>
+              <th>Certainty</th>
+            </tr>
+          </thead>
+          <tbody id="live-events-tbody">
+            {% for ev in events %}
+            <tr>
+              <td class="mono">{{ ev.wall_timestamp[:19] }}</td>
+              <td><strong>{{ ev.event_type }}</strong></td>
+              <td class="mono">{{ ev.file_path }}{% if ev.dest_path %} &rarr; {{ ev.dest_path }}{% endif %}</td>
+              <td class="mono">{{ ev.sha256_after[:14] ~ '...' if ev.sha256_after else '—' }}</td>
+              <td class="small">{{ ev.details or '—' }}</td>
+              <td>{{ honesty_badge(ev.honesty_label) }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="text-secondary">No file changes recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if total_pages > 1 %}
+      <div class="d-flex justify-content-between align-items-center mt-3">
+        <span class="small text-secondary">Page {{ page }} of {{ total_pages }}</span>
+        <div class="d-flex gap-2">
+          {% if page > 1 %}
+            <a class="btn btn-sw-outline btn-sm" href="{{ url_for('owner.monitoring', page=page-1) }}">Previous</a>
+          {% endif %}
+          {% if page < total_pages %}
+            <a class="btn btn-sw-outline btn-sm" href="{{ url_for('owner.monitoring', page=page+1) }}">Next</a>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="col-lg-5 sw-animate-in">
+    <div class="sw-panel mb-4">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Times Watching Was Off (Gaps)</h2>
+      </div>
+      <p class="small text-secondary mb-3">
+        SPILLWARE never guesses what happened while watching was off. Every pause, restart, or permission error is saved honestly below.
+      </p>
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead>
+            <tr><th>Reason</th><th>Started &rarr; Ended (UTC)</th><th>Details</th></tr>
+          </thead>
+          <tbody>
+            {% for g in gaps %}
+            <tr>
+              <td><span class="sw-badge sw-badge-possible">{{ g.gap_type }}</span></td>
+              <td class="mono">{{ g.started_at[:19] }}<br>&rarr; {{ (g.ended_at or 'Ongoing')[:19] }}</td>
+              <td class="small">{{ g.details }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" class="text-secondary">No paused gaps recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="sw-panel">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Past Watching Sessions</h2>
+      </div>
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead><tr><th>ID</th><th>Status</th><th>Started (UTC)</th><th>Stop Reason</th></tr></thead>
+          <tbody>
+            {% for s in sessions %}
+            <tr>
+              <td>#{{ s.id }}</td>
+              <td>{{ session_badge(s.status) }}</td>
+              <td class="mono">{{ s.started_at[:19] }}</td>
+              <td class="small">{{ s.stop_reason or s.error_message or 'Running' }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="text-secondary">No sessions yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/monitoring.js') }}"></script>
+{% endblock %}
