@@ -227,6 +227,7 @@ input.is-valid{border-color:var(--ok)}
     <a href="#ch-compare">Difference</a>
     <a href="#ch-modules">Modules</a>
     <a href="#ch-footer">Contact &amp; FAQ</a>
+    <a href="{{ url_for('demo.demo_dashboard') }}" style="color:var(--vi);font-weight:700">Live Demo</a>
     {% if current_user %}
       <a href="{{ url_for('admin.dashboard') if current_user.role == 'admin' else url_for('owner.dashboard') }}">Open Workspace</a>
     {% endif %}
@@ -269,6 +270,7 @@ input.is-valid{border-color:var(--ok)}
     <div class="row">
       <button type="button" class="btn" id="hero-reg">Register</button>
       <button type="button" class="btn ghost" id="hero-signin">Sign in</button>
+      <a href="{{ url_for('demo.demo_dashboard') }}" class="btn ghost">Try Demo</a>
     </div>
   </div>
 </section>

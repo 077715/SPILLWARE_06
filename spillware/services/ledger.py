@@ -60,6 +60,10 @@ def append_ledger_entry(
     if wall_timestamp is None or mono_ns is None:
         wall_timestamp, mono_ns = capture_timestamps()
 
+    if getattr(conn, "dialect", "sqlite") == "postgres":
+        # Serialize chain sequence increments across Gunicorn workers / concurrent Agent posts
+        conn.execute("SELECT pg_advisory_xact_lock(7391042)")
+
     last = conn.execute(
         "SELECT seq_num, chain_hash FROM evidence_ledger ORDER BY seq_num DESC LIMIT 1"
     ).fetchone()

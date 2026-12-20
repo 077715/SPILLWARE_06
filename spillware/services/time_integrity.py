@@ -14,7 +14,9 @@ _CLOCK_REF_LOCK = threading.Lock()
 _LAST_CLOCK_REF: dict[tuple[str, int | None, int | None], tuple[str, int]] = {}
 
 
-def _db_scope_key(conn: sqlite3.Connection) -> str:
+def _db_scope_key(conn: Any) -> str:
+    if getattr(conn, "dialect", "sqlite") == "postgres":
+        return "postgres"
     try:
         row = conn.execute("PRAGMA database_list").fetchone()
         if row and len(row) >= 3 and row[2]:

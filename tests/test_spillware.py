@@ -1072,3 +1072,326 @@ def test_22_time_reboot_baseline_and_preselected_report_target(app_ctx, tmp_path
         assert "renamed_usb_copy.txt" in corrs[0]["dest_file_path"]
     finally:
         conn.close()
+
+
+def test_23_cloud_mode_security_otp_and_healthz(tmp_path):
+    """Cloud mode enforces /healthz, ProxyFix IP rate limiting, hidden OTP, cloud path add, and ephemeral PDF recovery."""
+    db_path = tmp_path / "cloud_test.db"
+    reports_dir = tmp_path / "cloud_reports"
+    app = create_app(
+        {
+            "TESTING": False,
+            "SPILLWARE_MODE": "cloud",
+            "DATABASE_URL": "",
+            "DATABASE_PATH": db_path,
+            "REPORTS_DIR": reports_dir,
+            "ALLOW_LOCAL_OTP_PREVIEW": False,
+            "SESSION_COOKIE_SECURE": False,
+            "SECRET_KEY": "cloud-test-secret",
+        }
+    )
+    client = app.test_client()
+
+    # /healthz reports mode and DB dialect cleanly
+    hz = client.get("/healthz")
+    assert hz.status_code == 200
+    assert hz.get_json()["status"] == "ok"
+    assert hz.get_json()["mode"] == "cloud"
+
+    # Bootstrap admin password in cloud mode is randomized if SPILLWARE_ADMIN_PASS not set
+    assert _login(client, "admin", "SpillwareAdmin#2026").status_code == 401
+
+    # Approve an owner directly in DB and verify OTP is NEVER leaked on screen in cloud mode
+    from spillware.security import hash_password
+    from spillware.services.time_integrity import capture_timestamps
+
+    wt, _ = capture_timestamps()
+    conn = connect_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO users (username, full_name, email, password_hash, role, approval_status, is_active, created_at) "
+            "VALUES ('clouduser1', 'Cloud Owner', 'clouduser1@org.local', ?, 'owner', 'approved', 1, ?)",
+            (hash_password("CloudPass#123"), wt),
+        )
+        conn.commit()
+        owner_id = int(cur.lastrowid)
+    finally:
+        conn.close()
+
+    fp_page = client.get("/forgot-password")
+    fp_csrf = _extract_csrf(fp_page.data)
+    fp_resp = client.post(
+        "/forgot-password",
+        data={"csrf_token": fp_csrf, "identifier": "clouduser1@org.local"},
+        follow_redirects=True,
+    )
+    assert fp_resp.status_code == 503
+    assert b"local-otp-code" not in fp_resp.data
+
+    # ProxyFix separates rate limits per X-Forwarded-For IP
+    for _ in range(5):
+        client.post(
+            "/login",
+            headers={"X-Forwarded-For": "198.51.100.10"},
+            data={"csrf_token": fp_csrf, "expected_role": "admin", "identifier": "admin", "password": "wrong"},
+        )
+    locked = client.post(
+        "/login",
+        headers={"X-Forwarded-For": "198.51.100.10"},
+        data={"csrf_token": fp_csrf, "expected_role": "admin", "identifier": "admin", "password": "wrong"},
+    )
+    assert locked.status_code == 429
+    other_ip = client.post(
+        "/login",
+        headers={"X-Forwarded-For": "198.51.100.99"},
+        data={"csrf_token": fp_csrf, "expected_role": "admin", "identifier": "admin", "password": "wrong"},
+    )
+    assert other_ip.status_code == 401
+
+    # Owner in cloud mode can register Windows target path without container filesystem check + /api/fs/browse refuses
+    _login(client, "clouduser1", "CloudPass#123")
+    assert client.get("/api/fs/browse").status_code == 400
+    dash = client.get("/owner/dashboard")
+    o_csrf = _extract_csrf(dash.data)
+    add_r = client.post(
+        "/owner/targets/add",
+        data={"csrf_token": o_csrf, "target_type": "folder", "target_path": r"E:\Omkar\Finance", "label": "Finance"},
+        follow_redirects=True,
+    )
+    assert add_r.status_code == 200
+    assert b"Finance" in add_r.data
+
+    # On-demand PDF/HTML recovery when ephemeral reports_dir is wiped
+    conn = connect_db(db_path)
+    try:
+        tid = int(conn.execute("SELECT id FROM monitored_targets WHERE owner_id = ?", (owner_id,)).fetchone()["id"])
+    finally:
+        conn.close()
+    req_rep = client.post(
+        "/owner/reports/request",
+        data={"csrf_token": o_csrf, "target_id": str(tid), "report_format": "both"},
+        follow_redirects=True,
+    )
+    assert req_rep.status_code == 200
+    conn = connect_db(db_path)
+    try:
+        rep_id = int(conn.execute("SELECT id FROM report_requests WHERE owner_id = ? ORDER BY id DESC LIMIT 1", (owner_id,)).fetchone()["id"])
+    finally:
+        conn.close()
+
+    # Delete files from ephemeral reports_dir and ensure download still works!
+    for f in reports_dir.glob("*"):
+        f.unlink()
+    dl_pdf = client.get(f"/owner/reports/{rep_id}/download/pdf")
+    assert dl_pdf.status_code == 200
+    assert dl_pdf.data.startswith(b"%PDF")
+    dl_html = client.get(f"/owner/reports/{rep_id}/download/html")
+    assert dl_html.status_code == 200
+    assert b"SPILLWARE" in dl_html.data
+
+
+def test_24_agent_auth_replay_rotation_and_sync(tmp_path):
+    """Windows Agent registration, Bearer+HMAC+Nonce replay protection, token rotation, spool flush, and ledger integrity."""
+    import json
+    from agent.local_queue import AgentLocalStore
+    from agent.spillware_agent import SpillwareAgent, build_signed_headers
+    from spillware.security import hash_password
+    from spillware.services.ledger import verify_ledger
+    from spillware.services.time_integrity import capture_timestamps
+
+    db_path = tmp_path / "agent_test.db"
+    reports_dir = tmp_path / "agent_reports"
+    app = create_app(
+        {
+            "TESTING": False,
+            "SPILLWARE_MODE": "cloud",
+            "DATABASE_URL": "",
+            "DATABASE_PATH": db_path,
+            "REPORTS_DIR": reports_dir,
+            "SECRET_KEY": "agent-test-secret",
+        }
+    )
+    client = app.test_client()
+
+    wt, _ = capture_timestamps()
+    conn = connect_db(db_path)
+    try:
+        cur = conn.execute(
+            "INSERT INTO users (username, full_name, email, password_hash, role, approval_status, is_active, created_at) "
+            "VALUES ('agentowner1', 'Agent Owner', 'agent1@org.local', ?, 'owner', 'approved', 1, ?)",
+            (hash_password("AgentPass#123"), wt),
+        )
+        conn.commit()
+        owner_id = int(cur.lastrowid)
+    finally:
+        conn.close()
+
+    _login(client, "agentowner1", "AgentPass#123")
+    dash = client.get("/owner/dashboard")
+    csrf = _extract_csrf(dash.data)
+    gen_resp = client.post(
+        "/owner/agents/create",
+        data={"csrf_token": csrf, "agent_name": "Lab Windows PC"},
+        follow_redirects=True,
+    )
+    assert gen_resp.status_code == 200
+    m = re.search(r'id="new-agent-token-val">([^<]+)<', gen_resp.data.decode("utf-8"))
+    assert m, "Expected one-time agent token rendered on dashboard"
+    raw_token = m.group(1).strip()
+
+    # Plaintext token must NEVER be stored in DB
+    conn = connect_db(db_path)
+    try:
+        ag_row = conn.execute("SELECT * FROM agents WHERE owner_id = ?", (owner_id,)).fetchone()
+        assert ag_row["token_hash"] != raw_token
+        assert len(ag_row["token_hash"]) == 64
+        agent_id = int(ag_row["id"])
+    finally:
+        conn.close()
+
+    # Unauthenticated request fails
+    assert client.post("/api/agent/heartbeat", json={}).status_code == 401
+
+    # Valid signed heartbeat works & replay with same nonce fails 409
+    hb_body = json.dumps({"hostname": "WIN11-LAB", "os_version": "Windows 11", "monitoring_active": True}).encode("utf-8")
+    headers = build_signed_headers(raw_token, hb_body)
+    r1 = client.post("/api/agent/heartbeat", data=hb_body, headers=headers)
+    assert r1.status_code == 200
+    assert r1.get_json()["ok"] is True
+
+    r_replay = client.post("/api/agent/heartbeat", data=hb_body, headers=headers)
+    assert r_replay.status_code == 409
+
+    # Tampered signature fails 401
+    bad_headers = build_signed_headers(raw_token, hb_body)
+    bad_headers["X-Agent-Signature"] = "0" * 64
+    assert client.post("/api/agent/heartbeat", data=hb_body, headers=bad_headers).status_code == 401
+
+    # Expired timestamp fails 401
+    exp_headers = build_signed_headers(raw_token, hb_body)
+    exp_headers["X-Agent-Timestamp"] = "1000000"
+    assert client.post("/api/agent/heartbeat", data=hb_body, headers=exp_headers).status_code == 401
+
+    # Test SpillwareAgent local spooling + flush against Flask test_client adapter
+    watch_dir = tmp_path / "watched_win"
+    watch_dir.mkdir()
+    sample_file = watch_dir / "secret_budget.txt"
+    sample_file.write_text("Q4 budget draft v1", encoding="utf-8")
+
+    class _TestClientHttp:
+        def post(self, url, data, headers, timeout=30):
+            path = url.split("http://test.local", 1)[1]
+            resp = client.post(path, data=data, headers=headers)
+
+            class _Resp:
+                def __init__(self, r):
+                    self.status_code = r.status_code
+                    self.text = r.data.decode("utf-8", errors="ignore")
+                    self._r = r
+
+                def json(self):
+                    return self._r.get_json()
+
+            return _Resp(resp)
+
+    store = AgentLocalStore(tmp_path / "agent_state")
+    agent_obj = SpillwareAgent(
+        server_url="http://test.local",
+        token=raw_token,
+        watch_paths=[str(watch_dir)],
+        store=store,
+        http_session=_TestClientHttp(),
+    )
+    agent_obj.scan_baselines_and_changes()
+    sample_file.write_text("Q4 budget modified by user", encoding="utf-8")
+    agent_obj.handle_fs_event("modified", str(sample_file))
+
+    # Sync USB + CopyTrace finding
+    usb_body = json.dumps({
+        "usb_devices": [{"drive_letter": "G:", "volume_label": "SANDISK", "device_name": "SanDisk USB", "serial_number": "SN999", "detection_source": "pywin32", "is_connected": True}],
+        "correlations": [{
+            "drive_letter": "G:",
+            "source_target_path": str(watch_dir),
+            "source_file_path": str(sample_file),
+            "source_sha256": "a" * 64,
+            "dest_file_path": r"G:\copied_budget.txt",
+            "dest_sha256": "a" * 64,
+            "hash_match": True,
+            "honesty_label": "Possible",
+            "confidence_level": "High",
+        }],
+    }).encode("utf-8")
+    r_usb = client.post("/api/agent/usb", data=usb_body, headers=build_signed_headers(raw_token, usb_body))
+    assert r_usb.status_code == 201
+    assert r_usb.get_json()["stored_correlations"] == 1
+
+    # Verify ledger integrity across all synced agent records
+    conn = connect_db(db_path)
+    try:
+        lv = verify_ledger(conn)
+        assert lv["valid"] is True
+        assert lv["tampered_or_broken_count"] == 0
+    finally:
+        conn.close()
+
+    # Token rotation + revocation enforcement
+    rot_body = b"{}"
+    rot = client.post("/api/agent/rotate-token", data=rot_body, headers=build_signed_headers(raw_token, rot_body))
+    assert rot.status_code == 200
+    new_token = rot.get_json()["token"]
+    assert new_token != raw_token
+    assert client.post("/api/agent/heartbeat", data=hb_body, headers=build_signed_headers(new_token, hb_body)).status_code == 200
+
+    # Revoke agent -> immediate 403
+    rev = client.post(f"/owner/agents/{agent_id}/revoke", data={"csrf_token": csrf}, follow_redirects=True)
+    assert rev.status_code == 200
+    assert client.post("/api/agent/heartbeat", data=hb_body, headers=build_signed_headers(new_token, hb_body)).status_code == 403
+
+
+def test_25_demo_mode_isolation_and_postgres_sql_translator(app_ctx):
+    """Read-only Demo Mode shows all 4 evidence labels safely and dual-engine SQL translator preserves Postgres parity."""
+    from spillware.database import FlexRow, SCHEMA_SQL_PG, _split_sql_statements, _translate_qmark_sql
+
+    app, db_path, _reports_dir, _tmp = app_ctx
+    client = app.test_client()
+
+    # Seed a private real user and confirm Demo NEVER reveals it
+    conn = connect_db(db_path)
+    try:
+        from spillware.security import hash_password
+        from spillware.services.time_integrity import capture_timestamps
+
+        wt, _ = capture_timestamps()
+        conn.execute(
+            "INSERT INTO users (username, full_name, email, password_hash, role, approval_status, is_active, created_at) "
+            "VALUES ('private_real_owner', 'Private Person', 'private_secret@corp.local', ?, 'owner', 'approved', 1, ?)",
+            (hash_password("PrivPass#1"), wt),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    demo_page = client.get("/demo")
+    assert demo_page.status_code == 200
+    for lbl in (b"Observed", b"Correlated", b"Possible", b"Confirmed"):
+        assert lbl in demo_page.data
+    assert b"private_real_owner" not in demo_page.data
+    assert b"private_secret@corp.local" not in demo_page.data
+    assert client.post("/demo", data={}).status_code == 403
+    d_csrf = _extract_csrf(demo_page.data)
+    assert client.post("/demo", data={"csrf_token": d_csrf}).status_code == 405
+
+    demo_pdf = client.get("/demo/report/pdf")
+    assert demo_pdf.status_code == 200
+    assert demo_pdf.data.startswith(b"%PDF")
+    demo_html = client.get("/demo/report/html")
+    assert demo_html.status_code == 200
+    assert b"Payroll_Q4.xlsx" in demo_html.data
+
+    # Dual-engine SQL translation & FlexRow unit assertions
+    sql_pg = _translate_qmark_sql("SELECT * FROM users WHERE username = ? AND note LIKE '%?%'", has_params=True)
+    assert sql_pg == "SELECT * FROM users WHERE username = %s AND note LIKE '%?%'"
+    row = FlexRow({"cnt": 7}, ordered_values=[7])
+    assert row[0] == 7 and row["cnt"] == 7
+    stmts = _split_sql_statements(SCHEMA_SQL_PG)
+    assert any("CREATE TABLE IF NOT EXISTS agents" in s and "SERIAL PRIMARY KEY" in s for s in stmts)

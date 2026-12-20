@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: spillware-cloud
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --workers 2 --threads 2 --timeout 120 --bind 0.0.0.0:$PORT wsgi:app
+    healthCheckPath: /healthz
+    envVars:
+      - key: SPILLWARE_MODE
+        value: cloud
+      - key: SPILLWARE_HTTPS
+        value: "true"
+      - key: SPILLWARE_ALLOW_LOCAL_OTP
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: SPILLWARE_SECRET_KEY
+        generateValue: true
+      - key: SPILLWARE_ADMIN_USER
+        value: admin
+      - key: SPILLWARE_ADMIN_PASS
+        sync: false

@@ -10,10 +10,13 @@ venv/
 # Secrets
 .env
 *.secret_key
+agent_config.json
 
 # Runtime data, databases and reports
 instance/
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 

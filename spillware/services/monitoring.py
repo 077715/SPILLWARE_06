@@ -909,7 +909,87 @@ class MonitoringManager:
             self.stop_monitoring(oid, reason="Server shutdown")
 
 
-def recover_stale_sessions(db_path: Path) -> int:
+class CloudMonitorManager:
+    """
+    Cloud-mode monitoring state adapter.
+    Does not run Watchdog inside cloud WSGI workers; derives live monitoring status
+    from the persistent database updated by paired Windows Agents.
+    """
+
+    def __init__(self, db_target: Path | str) -> None:
+        self.db_target = db_target
+
+    def is_owner_active(self, owner_id: int) -> bool:
+        from datetime import timezone
+
+        now = datetime.now(timezone.utc)
+        with db_transaction(self.db_target) as conn:
+            sess = conn.execute(
+                "SELECT last_heartbeat_at FROM monitoring_sessions "
+                "WHERE owner_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1",
+                (owner_id,),
+            ).fetchone()
+            if sess is not None and sess["last_heartbeat_at"]:
+                try:
+                    age = (now - datetime.fromisoformat(sess["last_heartbeat_at"])).total_seconds()
+                    if age <= Config.AGENT_ONLINE_TIMEOUT_SEC:
+                        return True
+                except ValueError:
+                    pass
+            agent = conn.execute(
+                "SELECT last_seen_at FROM agents "
+                "WHERE owner_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1",
+                (owner_id,),
+            ).fetchone()
+            if agent is not None and agent["last_seen_at"]:
+                try:
+                    age = (now - datetime.fromisoformat(agent["last_seen_at"])).total_seconds()
+                    if age <= Config.AGENT_ONLINE_TIMEOUT_SEC:
+                        return True
+                except ValueError:
+                    pass
+        return False
+
+    def reload_if_active(self, _owner_id: int) -> bool:
+        return False
+
+    def start_monitoring(self, _owner_id: int) -> tuple[bool, str]:
+        return (
+            False,
+            "In Cloud Mode, live Watchdog monitoring runs on your Windows PC via the SPILLWARE Windows Agent. "
+            "Pair and start spillware_agent.py on Windows to stream real-time events here.",
+        )
+
+    def stop_monitoring(self, owner_id: int, reason: str = "Stopped from Cloud Dashboard") -> tuple[bool, str]:
+        wall_ts, mono_ns = capture_timestamps()
+        with db_transaction(self.db_target) as conn:
+            active = conn.execute(
+                "SELECT id FROM monitoring_sessions WHERE owner_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1",
+                (owner_id,),
+            ).fetchone()
+            if active is None:
+                return False, "No active Windows Agent session found."
+            conn.execute(
+                "UPDATE monitoring_sessions SET status = 'stopped', stopped_at = ?, stopped_mono_ns = ?, stop_reason = ? "
+                "WHERE id = ?",
+                (wall_ts, mono_ns, reason, active["id"]),
+            )
+            append_ledger_entry(
+                conn,
+                owner_id=owner_id,
+                record_type="monitoring_stopped",
+                record_ref_id=active["id"],
+                payload={"session_id": active["id"], "reason": reason},
+                wall_timestamp=wall_ts,
+                mono_ns=mono_ns,
+            )
+        return True, "Marked cloud monitoring session stopped. Your Windows Agent will pause on its next heartbeat."
+
+    def shutdown_all(self) -> None:
+        return None
+
+
+def recover_stale_sessions(db_path: Path | str) -> int:
     """
     Module 9: On application startup, detect any sessions left in 'active' state
     and record an explicit monitoring gap.

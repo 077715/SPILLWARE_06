@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% from "components/badges.html" import honesty_badge %}
+{% block title %}Interactive Read-Only Demo{% endblock %}
+{% block page_title %}SPILLWARE Live Demo Investigation{% endblock %}
+{% block page_subtitle %}Safe read-only simulated incident showcasing Observed, Correlated, Possible, and Confirmed evidence.{% endblock %}
+
+{% block head_extra %}
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+{% endblock %}
+
+{% macro demo_body(demo) %}
+<div class="sw-alert sw-alert-info d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4" role="status">
+  <div>
+    <strong>READ-ONLY DEMO MODE:</strong> You are viewing a fictional incident (<code>Payroll_Q4.xlsx</code> &amp; <code>F:\Backup_Dec18.xlsx</code>). No real host files or live database records are exposed or modifiable.
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a href="{{ url_for('demo.demo_report_download', fmt='pdf') }}" class="btn btn-sw-primary btn-sm">Sample PDF Report</a>
+    <a href="{{ url_for('demo.demo_report_download', fmt='html') }}" class="btn btn-sw-outline btn-sm">Sample HTML Report</a>
+    {% if not current_user %}
+      <a href="{{ url_for('auth.login') }}" class="btn btn-sw-outline btn-sm">Sign In / Register &rarr;</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="sw-stat-card">
+      <div class="sw-stat-label">Evidence Labels</div>
+      <div class="mt-2 d-flex flex-wrap gap-1">
+        {{ honesty_badge('Observed') }}
+        {{ honesty_badge('Correlated') }}
+        {{ honesty_badge('Possible') }}
+        {{ honesty_badge('Confirmed') }}
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="sw-stat-card">
+      <div class="sw-stat-label">Watched Targets (Demo)</div>
+      <div class="sw-stat-value">{{ demo.targets|length }}</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="sw-stat-card">
+      <div class="sw-stat-label">Ledger Chain Status</div>
+      <div class="sw-stat-value" style="color: var(--sw-success); font-size: 1.25rem;">VERIFIED (7/7)</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="sw-stat-card">
+      <div class="sw-stat-label">Monitoring Gaps</div>
+      <div class="sw-stat-value">1 Honest Gap</div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="sw-panel h-100">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Incident Graph (Demo CopyTrace)</h2>
+        {{ honesty_badge('Possible') }}
+      </div>
+      <div id="demo-graph-chart" class="sw-echarts-box" style="height: 300px;"></div>
+      <script id="demo-graph-data" type="application/json">{{ demo.graph_data|tojson }}</script>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="sw-panel h-100">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Windows Audit Sample</h2>
+        {{ honesty_badge('Observed') }}
+      </div>
+      <div class="table-responsive">
+        <table class="sw-table">
+          <thead>
+            <tr><th>Username</th><th>Process</th><th>File / Device</th><th>Activity</th></tr>
+          </thead>
+          <tbody>
+            {% for row in demo.audit_sample %}
+            <tr>
+              <td class="mono small">{{ row.account_name }}</td>
+              <td class="fw-semibold">{{ row.process_name }}</td>
+              <td class="mono small">{{ row.object_path }}</td>
+              <td>{{ row.summary }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="small text-secondary mt-3">
+        Notice how SPILLWARE never jumps to accusations: even with an exact SHA-256 hash match on USB, it clearly marks the copy <strong>Possible</strong> and lists what is proven vs inferred.
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="sw-panel">
+  <div class="sw-panel-header">
+    <h2 class="sw-panel-title">Chronological LeakPath Timeline (Demo)</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="sw-table">
+      <thead>
+        <tr><th>Time (UTC)</th><th>Certainty</th><th>Event</th><th>Details</th></tr>
+      </thead>
+      <tbody>
+        {% for item in demo.timeline %}
+        <tr>
+          <td class="mono small text-nowrap">{{ item.timestamp[:19] }}Z</td>
+          <td>{{ honesty_badge(item.honesty_label) }}</td>
+          <td>
+            <div class="fw-semibold">{{ item.title }}</div>
+            <div class="small text-secondary">{{ item.summary }}</div>
+          </td>
+          <td class="small">{{ item.details }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endmacro %}
+
+{% block content %}
+  {{ demo_body(demo) }}
+{% endblock %}
+
+{% block public_content %}
+<div class="container py-4">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 pb-3 mb-4" style="border-bottom: 1px solid var(--sw-border);">
+    <a href="{{ url_for('auth.index') }}" class="d-flex align-items-center gap-2 text-decoration-none">
+      <img src="{{ url_for('static', filename='img/spillware-icon.png') }}" alt="" style="height: 32px; width: auto;">
+      <span style="font-weight: 800; letter-spacing: -0.02em; font-size: 1.35rem; line-height: 1;"><span style="color: #db2777;">spill</span><span style="color: #111111;">ware</span></span>
+    </a>
+    <div class="d-flex gap-2">
+      <a href="{{ url_for('auth.index') }}" class="btn btn-sw-outline btn-sm">&larr; Homepage</a>
+      <a href="{{ url_for('auth.login') }}" class="btn btn-sw-primary btn-sm">Sign In</a>
+    </div>
+  </div>
+  {{ demo_body(demo) }}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    var el = document.getElementById("demo-graph-chart");
+    var dataEl = document.getElementById("demo-graph-data");
+    if (!el || !dataEl || typeof echarts === "undefined") return;
+    var gdata = JSON.parse(dataEl.textContent || "{}");
+    var chart = echarts.init(el);
+    chart.setOption({
+      tooltip: { formatter: function (p) { return (p.data && p.data.detail) || p.name; } },
+      series: [{
+        type: "graph",
+        layout: "circular",
+        roam: true,
+        symbolSize: 42,
+        label: { show: true, position: "bottom", color: "#231120", fontSize: 11 },
+        edgeSymbol: ["circle", "arrow"],
+        edgeLabel: { show: true, formatter: "{c}", fontSize: 10 },
+        itemStyle: { color: "#db2777" },
+        lineStyle: { color: "#9b8093", width: 2 },
+        data: (gdata.nodes || []).map(function (n) { return { name: n.name, detail: n.detail }; }),
+        links: (gdata.edges || []).map(function (e) {
+          var src = (gdata.nodes || []).find(function (n) { return n.id === e.source; });
+          var dst = (gdata.nodes || []).find(function (n) { return n.id === e.target; });
+          return { source: src ? src.name : e.source, target: dst ? dst.name : e.target, value: e.label };
+        })
+      }]
+    });
+    window.addEventListener("resize", function () { chart.resize(); });
+  });
+</script>
+{% endblock %}

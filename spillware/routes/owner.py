@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
 
 from flask import (
@@ -13,13 +14,20 @@ from flask import (
     redirect,
     render_template,
     request,
-    send_from_directory,
+    send_file,
+    session,
     url_for,
 )
 
 from spillware.config import Config
-from spillware.database import close_db, db_transaction, get_db
-from spillware.security import get_owned_target_or_404, normalize_safe_path, role_required
+from spillware.database import close_db, db_transaction, get_configured_db_target, get_db
+from spillware.routes.agent_api import generate_agent_token
+from spillware.security import (
+    get_owned_target_or_404,
+    normalize_safe_path,
+    role_required,
+    validate_cloud_windows_path,
+)
 from spillware.services.copytrace import build_incident_graph, run_copytrace_for_owner
 from spillware.services.integrity import (
     compare_version_pair,
@@ -30,7 +38,7 @@ from spillware.services.integrity import (
 from spillware.services.leakpath import build_leakpath_timeline
 from spillware.services.ledger import append_ledger_entry, create_checkpoint, verify_ledger
 from spillware.services.monitoring import capture_target_snapshot
-from spillware.services.reporting import create_and_generate_report
+from spillware.services.reporting import build_report_download_bytes, create_and_generate_report
 from spillware.services.audit_collector import collect_windows_audit, get_audit_dashboard_data
 from spillware.services.time_integrity import capture_timestamps, record_time_check
 from spillware.services.usb_detector import detect_connected_usb_drives
@@ -104,11 +112,35 @@ def dashboard():
             (owner_id,),
         ).fetchall()
     ]
-    usb_drives, usb_notes = detect_connected_usb_drives()
+    agents = [
+        dict(r)
+        for r in db.execute(
+            "SELECT id, agent_name, hostname, os_version, token_prefix, status, last_seen_at, created_at "
+            "FROM agents WHERE owner_id = ? ORDER BY id DESC",
+            (owner_id,),
+        ).fetchall()
+    ]
+    if current_app.config.get("SPILLWARE_MODE") == "cloud":
+        usb_drives = [
+            dict(r)
+            for r in db.execute(
+                "SELECT * FROM usb_devices WHERE owner_id = ? AND is_connected = 1 ORDER BY id DESC",
+                (owner_id,),
+            ).fetchall()
+        ]
+        usb_notes = (
+            ["Cloud Mode active: pair and run the SPILLWARE Windows Agent to stream local USB & file telemetry."]
+            if not usb_drives
+            else []
+        )
+    else:
+        usb_drives, usb_notes = detect_connected_usb_drives()
 
     return render_template(
         "owner/dashboard.html",
         targets=targets,
+        agents=agents,
+        new_agent_token=session.pop("new_agent_token_once", None),
         recent_events=recent_events,
         recent_alerts=recent_alerts,
         recent_clock_alerts=recent_clock_alerts,
@@ -134,54 +166,68 @@ def add_target():
         flash("Invalid target type selected.", "danger")
         return redirect(url_for("owner.dashboard"))
 
-    resolved, err = normalize_safe_path(raw_path)
-    if err or resolved is None:
-        flash(err or "Invalid path.", "danger")
-        return redirect(url_for("owner.dashboard"))
+    is_cloud = current_app.config.get("SPILLWARE_MODE") == "cloud"
+    if is_cloud:
+        cloud_path, err = validate_cloud_windows_path(raw_path)
+        if err or cloud_path is None:
+            flash(err or "Invalid Windows path.", "danger")
+            return redirect(url_for("owner.dashboard"))
+        target_path_str = cloud_path
+        display_name = Path(cloud_path.replace("\\", "/")).name or cloud_path
+    else:
+        resolved, err = normalize_safe_path(raw_path)
+        if err or resolved is None:
+            flash(err or "Invalid path.", "danger")
+            return redirect(url_for("owner.dashboard"))
 
-    if target_type == "file" and not resolved.is_file():
-        flash(f"Selected path is not a regular file: {resolved}", "danger")
-        return redirect(url_for("owner.dashboard"))
-    if target_type == "folder" and not resolved.is_dir():
-        flash(f"Selected path is not a folder: {resolved}", "danger")
-        return redirect(url_for("owner.dashboard"))
+        if target_type == "file" and not resolved.is_file():
+            flash(f"Selected path is not a regular file: {resolved}", "danger")
+            return redirect(url_for("owner.dashboard"))
+        if target_type == "folder" and not resolved.is_dir():
+            flash(f"Selected path is not a folder: {resolved}", "danger")
+            return redirect(url_for("owner.dashboard"))
+        target_path_str = str(resolved)
+        display_name = resolved.name
 
     db = get_db()
     existing = db.execute(
         "SELECT id FROM monitored_targets WHERE owner_id = ? AND target_path = ? AND is_active = 1",
-        (owner_id, str(resolved)),
+        (owner_id, target_path_str),
     ).fetchone()
     if existing is not None:
         flash("This path is already in your active monitoring list.", "warning")
         return redirect(url_for("owner.dashboard"))
 
     wall_ts, mono_ns = capture_timestamps()
-    db_path = Path(current_app.config["DATABASE_PATH"])
+    db_target = get_configured_db_target()
     close_db()
 
-    with db_transaction(db_path) as conn:
+    with db_transaction(db_target) as conn:
         cur = conn.execute(
             """
             INSERT INTO monitored_targets (owner_id, target_path, target_type, label, is_active, created_at)
             VALUES (?, ?, ?, ?, 1, ?)
             """,
-            (owner_id, str(resolved), target_type, label or resolved.name, wall_ts),
+            (owner_id, target_path_str, target_type, label or display_name, wall_ts),
         )
         target_id = int(cur.lastrowid)
 
         target_row = dict(
             conn.execute("SELECT * FROM monitored_targets WHERE id = ?", (target_id,)).fetchone()
         )
-        snap_stats = capture_target_snapshot(
-            conn,
-            owner_id=owner_id,
-            session_id=None,
-            targets=[target_row],
-            wall_ts=wall_ts,
-            mono_ns=mono_ns,
-            reason_for_change="Initial target baseline",
-            db_path=db_path,
-        )
+        if is_cloud:
+            snap_stats = {"baselines": 0, "modified": 0, "deleted": 0}
+        else:
+            snap_stats = capture_target_snapshot(
+                conn,
+                owner_id=owner_id,
+                session_id=None,
+                targets=[target_row],
+                wall_ts=wall_ts,
+                mono_ns=mono_ns,
+                reason_for_change="Initial target baseline",
+                db_path=db_target if isinstance(db_target, Path) else None,
+            )
 
         append_ledger_entry(
             conn,
@@ -189,7 +235,7 @@ def add_target():
             record_type="target_added",
             record_ref_id=target_id,
             payload={
-                "target_path": str(resolved),
+                "target_path": target_path_str,
                 "target_type": target_type,
                 "baselines_captured": snap_stats["baselines"],
             },
@@ -198,15 +244,20 @@ def add_target():
         )
 
     mgr = current_app.extensions["monitoring_manager"]
-    if mgr.is_owner_active(owner_id):
+    if is_cloud:
+        flash(
+            f"Registered {target_type} '{display_name}' for Windows Agent watching. Your connected agent will hash and sync it on its next heartbeat.",
+            "success",
+        )
+    elif mgr.is_owner_active(owner_id):
         mgr.reload_if_active(owner_id)
         flash(
-            f"Added {target_type} '{resolved.name}' ({snap_stats['baselines']} baseline file(s) hashed) and activated live Watchdog watch.",
+            f"Added {target_type} '{display_name}' ({snap_stats['baselines']} baseline file(s) hashed) and activated live Watchdog watch.",
             "success",
         )
     else:
         flash(
-            f"Added {target_type} '{resolved.name}' ({snap_stats['baselines']} baseline file(s) hashed). Click Start Monitoring to watch live changes.",
+            f"Added {target_type} '{display_name}' ({snap_stats['baselines']} baseline file(s) hashed). Click Start Monitoring to watch live changes.",
             "success",
         )
     return redirect(url_for("owner.dashboard"))
@@ -216,12 +267,16 @@ def add_target():
 @role_required("owner")
 def rescan_targets():
     """On-demand snapshot comparison detecting small file edits, additions, and deleted files/folders."""
+    if current_app.config.get("SPILLWARE_MODE") == "cloud":
+        flash("Cloud Mode receives file snapshots directly from your paired Windows Agent on your PC.", "info")
+        return redirect(url_for("owner.dashboard"))
+
     owner_id = int(g.current_user["id"])
-    db_path = Path(current_app.config["DATABASE_PATH"])
+    db_target = get_configured_db_target()
     close_db()
 
     wall_ts, mono_ns = capture_timestamps()
-    with db_transaction(db_path) as conn:
+    with db_transaction(db_target) as conn:
         targets = [
             dict(r)
             for r in conn.execute(
@@ -241,7 +296,7 @@ def rescan_targets():
             wall_ts=wall_ts,
             mono_ns=mono_ns,
             reason_for_change="On-demand snapshot check",
-            db_path=db_path,
+            db_path=db_target if isinstance(db_target, Path) else None,
         )
         corrs = run_copytrace_for_owner(conn, owner_id)
 
@@ -485,6 +540,9 @@ def investigation():
 @owner_bp.route("/investigation/scan-usb", methods=["POST"])
 @role_required("owner")
 def scan_usb():
+    if current_app.config.get("SPILLWARE_MODE") == "cloud":
+        flash("Cloud Mode displays USB & CopyTrace detections synced from your paired Windows Agent.", "info")
+        return redirect(url_for("owner.investigation"))
     db = get_db()
     owner_id = int(g.current_user["id"])
     drives, notes = detect_connected_usb_drives()
@@ -688,7 +746,8 @@ def download_report(report_id: int, fmt: str):
     if not filename:
         abort(404)
     reports_dir = Path(current_app.config["REPORTS_DIR"])
-    return send_from_directory(reports_dir, filename, as_attachment=True)
+    data, download_name, mimetype = build_report_download_bytes(db, reports_dir, dict(req), fmt)
+    return send_file(BytesIO(data), mimetype=mimetype, as_attachment=True, download_name=download_name)
 
 
 @owner_bp.route("/audit")
@@ -720,11 +779,14 @@ def audit():
 @owner_bp.route("/audit/collect", methods=["POST"])
 @role_required("owner")
 def collect_audit():
+    if current_app.config.get("SPILLWARE_MODE") == "cloud":
+        flash("Cloud Mode receives Windows Event Log audits pushed securely by your paired Windows Agent.", "info")
+        return redirect(url_for("owner.audit"))
     owner_id = int(g.current_user["id"])
-    db_path = Path(current_app.config["DATABASE_PATH"])
+    db_target = get_configured_db_target()
     close_db()
 
-    with db_transaction(db_path) as conn:
+    with db_transaction(db_target) as conn:
         res = collect_windows_audit(
             conn,
             collected_by_user_id=owner_id,
@@ -737,3 +799,114 @@ def collect_audit():
         msg += f" Note: {', '.join(restricted)} needs Administrator privileges."
     flash(msg, "success" if res["new_events"] > 0 or not restricted else "info")
     return redirect(url_for("owner.audit"))
+
+
+@owner_bp.route("/agents/create", methods=["POST"])
+@role_required("owner")
+def create_agent():
+    owner_id = int(g.current_user["id"])
+    agent_name = (request.form.get("agent_name") or "Windows PC Agent").strip()[:64]
+    if len(agent_name) < 2:
+        flash("Agent name must be at least 2 characters.", "danger")
+        return redirect(url_for("owner.dashboard"))
+
+    raw_tok, tok_hash, tok_prefix = generate_agent_token()
+    wall_ts, mono_ns = capture_timestamps()
+    db_target = get_configured_db_target()
+    close_db()
+
+    with db_transaction(db_target) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO agents (owner_id, agent_name, token_hash, token_prefix, status, created_at)
+            VALUES (?, ?, ?, ?, 'active', ?)
+            """,
+            (owner_id, agent_name, tok_hash, tok_prefix, wall_ts),
+        )
+        aid = int(cur.lastrowid)
+        append_ledger_entry(
+            conn,
+            owner_id=owner_id,
+            record_type="agent_registered",
+            record_ref_id=aid,
+            payload={"agent_id": aid, "agent_name": agent_name, "token_prefix": tok_prefix},
+            wall_timestamp=wall_ts,
+            mono_ns=mono_ns,
+        )
+
+    session["new_agent_token_once"] = {"agent_name": agent_name, "token": raw_tok, "prefix": tok_prefix}
+    flash(f"Windows Agent '{agent_name}' registered. Copy the one-time API token below (it will not be shown again).", "success")
+    return redirect(url_for("owner.dashboard"))
+
+
+@owner_bp.route("/agents/<int:agent_id>/rotate", methods=["POST"])
+@role_required("owner")
+def rotate_agent(agent_id: int):
+    owner_id = int(g.current_user["id"])
+    db = get_db()
+    agent = db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,)).fetchone()
+    if agent is None:
+        abort(404)
+    if agent["owner_id"] != owner_id:
+        abort(403)
+    if agent["status"] != "active":
+        flash("Revoked agents cannot rotate tokens. Create a new agent instead.", "warning")
+        return redirect(url_for("owner.dashboard"))
+
+    raw_new, new_hash, new_prefix = generate_agent_token()
+    wall_ts, mono_ns = capture_timestamps()
+    db_target = get_configured_db_target()
+    close_db()
+
+    with db_transaction(db_target) as conn:
+        conn.execute(
+            "UPDATE agents SET previous_token_hash = NULL, previous_token_expires_at = NULL, token_hash = ?, token_prefix = ? WHERE id = ?",
+            (new_hash, new_prefix, agent_id),
+        )
+        append_ledger_entry(
+            conn,
+            owner_id=owner_id,
+            record_type="agent_token_rotated_by_owner",
+            record_ref_id=agent_id,
+            payload={"agent_id": agent_id, "new_prefix": new_prefix},
+            wall_timestamp=wall_ts,
+            mono_ns=mono_ns,
+        )
+
+    session["new_agent_token_once"] = {"agent_name": agent["agent_name"], "token": raw_new, "prefix": new_prefix}
+    flash(f"Rotated token for '{agent['agent_name']}'. Update your Windows Agent with the new token shown below.", "info")
+    return redirect(url_for("owner.dashboard"))
+
+
+@owner_bp.route("/agents/<int:agent_id>/revoke", methods=["POST"])
+@role_required("owner")
+def revoke_agent(agent_id: int):
+    owner_id = int(g.current_user["id"])
+    db = get_db()
+    agent = db.execute("SELECT * FROM agents WHERE id = ?", (agent_id,)).fetchone()
+    if agent is None:
+        abort(404)
+    if agent["owner_id"] != owner_id:
+        abort(403)
+
+    wall_ts, mono_ns = capture_timestamps()
+    db_target = get_configured_db_target()
+    close_db()
+
+    with db_transaction(db_target) as conn:
+        conn.execute(
+            "UPDATE agents SET status = 'revoked', revoked_at = ? WHERE id = ?",
+            (wall_ts, agent_id),
+        )
+        append_ledger_entry(
+            conn,
+            owner_id=owner_id,
+            record_type="agent_revoked",
+            record_ref_id=agent_id,
+            payload={"agent_id": agent_id, "agent_name": agent["agent_name"]},
+            wall_timestamp=wall_ts,
+            mono_ns=mono_ns,
+        )
+
+    flash(f"Revoked Windows Agent '{agent['agent_name']}'. Its API token can no longer upload telemetry.", "warning")
+    return redirect(url_for("owner.dashboard"))

@@ -58,7 +58,10 @@
     }
   }
 
-  pollTimer = window.setInterval(refreshStatus, 3000);
+  pollTimer = window.setInterval(function () {
+    if (document.hidden) return;
+    refreshStatus();
+  }, 5000);
   window.addEventListener("beforeunload", function () {
     if (pollTimer) window.clearInterval(pollTimer);
   });

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import io
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -203,11 +204,13 @@ def _render_html_report(evidence: dict[str, Any], generated_at: str, request_id:
 </html>"""
 
 
-def _build_pdf_report(pdf_path: Path, evidence: dict[str, Any], generated_at: str, request_id: int) -> None:
+def _build_pdf_report(pdf_path: Path | io.BytesIO, evidence: dict[str, Any], generated_at: str, request_id: int) -> None:
     tgt = evidence["target"]
-    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(pdf_path, Path):
+        pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    target = str(pdf_path) if isinstance(pdf_path, Path) else pdf_path
     doc = SimpleDocTemplate(
-        str(pdf_path),
+        target,
         pagesize=A4,
         leftMargin=16 * mm,
         rightMargin=16 * mm,
@@ -438,3 +441,37 @@ def create_and_generate_report(
 
     row = conn.execute("SELECT * FROM report_requests WHERE id = ?", (req_id,)).fetchone()
     return dict(row)
+
+
+def build_report_download_bytes(
+    conn: Any,
+    reports_dir: Path,
+    report_row: dict[str, Any],
+    fmt: str,
+) -> tuple[bytes, str, str]:
+    """
+    Return (payload_bytes, filename, mimetype) for a generated report.
+    Reads cached disk file when present, and seamlessly regenerates from
+    persistent DB evidence if ephemeral cloud storage was cleared.
+    """
+    req_id = int(report_row["id"])
+    owner_id = int(report_row["owner_id"])
+    target_id = int(report_row["target_id"])
+    filename = report_row["pdf_filename"] if fmt == "pdf" else report_row["html_filename"]
+    if not filename:
+        raise FileNotFoundError("Requested format was not generated for this report.")
+
+    disk_path = reports_dir / filename
+    mimetype = "application/pdf" if fmt == "pdf" else "text/html; charset=utf-8"
+    if disk_path.exists():
+        return disk_path.read_bytes(), filename, mimetype
+
+    evidence = gather_report_evidence(conn, owner_id, target_id)
+    generated_at = report_row.get("generated_at") or capture_timestamps()[0]
+    if fmt == "html":
+        html_bytes = _render_html_report(evidence, generated_at, req_id).encode("utf-8")
+        return html_bytes, filename, mimetype
+
+    buf = io.BytesIO()
+    _build_pdf_report(buf, evidence, generated_at, req_id)
+    return buf.getvalue(), filename, mimetype

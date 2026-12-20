@@ -164,6 +164,55 @@
         <div class="small text-secondary mt-2">{{ usb_notes|join(' ') }}</div>
       {% endif %}
     </div>
+
+    <div class="sw-panel mt-4">
+      <div class="sw-panel-header">
+        <h2 class="sw-panel-title">Windows Monitoring Agent</h2>
+        <span class="sw-badge sw-badge-correlated">{{ app_mode|upper }}</span>
+      </div>
+      {% if new_agent_token %}
+      <div class="sw-alert sw-alert-success small mb-3" role="status">
+        <div class="fw-bold mb-1">One-Time Token for {{ new_agent_token.agent_name }} (save now):</div>
+        <code class="d-block p-2 rounded bg-white border mono user-select-all" id="new-agent-token-val">{{ new_agent_token.token }}</code>
+        <div class="mt-2 text-secondary">Run on Windows:</div>
+        <code class="d-block p-2 rounded bg-white border mono small user-select-all">python -m agent.spillware_agent --server {{ request.url_root.rstrip('/') }} --token {{ new_agent_token.token }} --watch "E:\Omkar"</code>
+      </div>
+      {% endif %}
+
+      <form method="post" action="{{ url_for('owner.create_agent') }}" class="d-flex gap-2 mb-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="text" name="agent_name" class="form-control form-control-sm" required placeholder="My Windows Laptop" value="Windows PC Agent">
+        <button type="submit" class="btn btn-sw-primary btn-sm text-nowrap">+ Generate Token</button>
+      </form>
+
+      {% if agents %}
+        {% for a in agents %}
+        <div class="p-2 mb-2 rounded" style="background: var(--sw-surface-2); border: 1px solid var(--sw-border);">
+          <div class="d-flex justify-content-between align-items-center gap-2">
+            <div class="fw-semibold small">{{ a.agent_name }} <span class="mono text-secondary">({{ a.token_prefix }}...)</span></div>
+            <span class="sw-badge {% if a.status == 'active' %}sw-badge-active{% else %}sw-badge-rejected{% endif %}">{{ a.status|upper }}</span>
+          </div>
+          <div class="small text-secondary mt-1">
+            {{ a.hostname or 'Not paired yet' }}{% if a.last_seen_at %} &middot; Last sync: {{ a.last_seen_at[:19] }}Z{% endif %}
+          </div>
+          {% if a.status == 'active' %}
+          <div class="d-flex gap-2 mt-2">
+            <form method="post" action="{{ url_for('owner.rotate_agent', agent_id=a.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-sw-outline btn-sm">Rotate Token</button>
+            </form>
+            <form method="post" action="{{ url_for('owner.revoke_agent', agent_id=a.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-sw-outline btn-sm">Revoke</button>
+            </form>
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="small text-secondary">No Windows Agents registered yet. Generate a token to stream Watchdog, USB, and Audit events to this dashboard.</div>
+      {% endif %}
+    </div>
   </div>
 
   <div class="col-lg-8 sw-animate-in">

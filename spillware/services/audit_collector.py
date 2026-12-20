@@ -155,7 +155,7 @@ def parse_wevtutil_xml(xml_text: str, channel: str) -> list[dict[str, Any]]:
         return []
 
     results: list[dict[str, Any]] = []
-    for ev in root:
+    for ev in root.iter():
         if _strip_ns(ev.tag) != "Event":
             continue
 

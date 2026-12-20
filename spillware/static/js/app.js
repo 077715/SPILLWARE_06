@@ -179,7 +179,10 @@
     }
 
     pollOwnerAlerts();
-    var alertTimer = window.setInterval(pollOwnerAlerts, 3500);
+    var alertTimer = window.setInterval(function () {
+      if (document.hidden) return;
+      pollOwnerAlerts();
+    }, 6000);
     window.addEventListener("beforeunload", function () { window.clearInterval(alertTimer); });
   }
 })();

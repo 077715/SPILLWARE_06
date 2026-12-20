@@ -501,6 +501,12 @@ def _send_owner_otp_email(recipient_email: str, full_name: str, otp_code: str) -
     else:
         outbox_note = ""
 
+    if not current_app.config.get("ALLOW_LOCAL_OTP_PREVIEW", False):
+        return (
+            "admin_required",
+            f"{outbox_note}Public cloud security policy hides OTP codes when SMTP is not configured. Ask an Administrator to configure SMTP or reset your password.",
+        )
+
     reports_dir = Path(current_app.config["REPORTS_DIR"])
     outbox_path = reports_dir.parent / "otp_outbox.log"
     outbox_path.parent.mkdir(parents=True, exist_ok=True)
@@ -570,6 +576,9 @@ def forgot_password():
         expires_at = (now + timedelta(minutes=10)).isoformat()
 
         delivery_mode, delivery_msg = _send_owner_otp_email(user["email"], user["full_name"], otp_code)
+        if delivery_mode == "admin_required":
+            flash(delivery_msg, "warning")
+            return render_template("auth/forgot_password.html", entered_identifier=identifier), 503
 
         db.execute(
             "UPDATE owner_otp_codes SET used_at = ? WHERE user_id = ? AND used_at IS NULL",

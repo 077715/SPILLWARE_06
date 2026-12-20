@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from io import BytesIO
 from pathlib import Path
 
 from flask import (
@@ -13,17 +14,18 @@ from flask import (
     redirect,
     render_template,
     request,
-    send_from_directory,
+    send_file,
     url_for,
 )
 
 from spillware.config import Config
-from spillware.database import close_db, db_transaction, get_db
+from spillware.database import close_db, db_transaction, get_configured_db_target, get_db
 from spillware.security import hash_password, role_required
 from spillware.services.audit_collector import collect_windows_audit, get_audit_dashboard_data
 from spillware.services.copytrace import build_incident_graph
 from spillware.services.leakpath import build_leakpath_timeline
 from spillware.services.ledger import append_ledger_entry, verify_ledger
+from spillware.services.reporting import build_report_download_bytes
 from spillware.services.time_integrity import capture_timestamps
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -438,7 +440,8 @@ def download_report(report_id: int, fmt: str):
     if not filename:
         abort(404)
     reports_dir = Path(current_app.config["REPORTS_DIR"])
-    return send_from_directory(reports_dir, filename, as_attachment=True)
+    data, download_name, mimetype = build_report_download_bytes(db, reports_dir, dict(req), fmt)
+    return send_file(BytesIO(data), mimetype=mimetype, as_attachment=True, download_name=download_name)
 
 
 @admin_bp.route("/audit")
@@ -490,14 +493,18 @@ def audit():
 def collect_audit():
     from flask import g
 
+    if current_app.config.get("SPILLWARE_MODE") == "cloud":
+        flash("Cloud server runs in hybrid mode; Windows Event Logs are collected by each File Owner's paired Windows Agent.", "info")
+        return redirect(url_for("admin.audit"))
+
     admin_id = int(g.current_user["id"])
     raw_owner = (request.form.get("owner_id") or "").strip()
     target_owner_id = int(raw_owner) if raw_owner.isdigit() else None
 
-    db_path = Path(current_app.config["DATABASE_PATH"])
+    db_target = get_configured_db_target()
     close_db()
 
-    with db_transaction(db_path) as conn:
+    with db_transaction(db_target) as conn:
         res = collect_windows_audit(
             conn,
             collected_by_user_id=admin_id,

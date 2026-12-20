@@ -25,6 +25,11 @@ def browse_filesystem():
     if g.current_user["role"] != "owner":
         abort(403)
 
+    if current_app.config.get("SPILLWARE_MODE") == "cloud":
+        return jsonify({
+            "error": "Cloud server cannot browse your Windows PC folders. Type your Windows path directly (e.g. E:\\Omkar) or start your Windows Agent.",
+        }), 400
+
     raw_path = (request.args.get("path") or "").strip()
     shortcuts = [
         {"name": "Desktop", "path": str(Path.home() / "Desktop")},
@@ -35,11 +40,14 @@ def browse_filesystem():
     shortcuts = [s for s in shortcuts if Path(s["path"]).exists()]
 
     if not raw_path:
-        drives = []
-        for letter in string.ascii_uppercase:
-            root = Path(f"{letter}:\\")
-            if root.exists():
-                drives.append({"name": f"Drive {letter}:", "path": str(root), "is_dir": True})
+        if os.name == "nt":
+            drives = []
+            for letter in string.ascii_uppercase:
+                root = Path(f"{letter}:\\")
+                if root.exists():
+                    drives.append({"name": f"Drive {letter}:", "path": str(root), "is_dir": True})
+        else:
+            drives = [{"name": "Root (/)", "path": "/", "is_dir": True}]
         return jsonify({
             "current_path": "",
             "parent_path": "",

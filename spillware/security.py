@@ -43,7 +43,9 @@ def validate_csrf_token() -> bool:
 
 
 def require_csrf() -> None:
-    """Enforce CSRF validation for state-changing requests."""
+    """Enforce CSRF validation for browser state-changing requests (Agent API uses Bearer + HMAC/Nonce auth)."""
+    if request.path.startswith("/api/agent/"):
+        return
     if request.method in ("POST", "PUT", "PATCH", "DELETE"):
         if not validate_csrf_token():
             msg = "Your session expired or the page security check (CSRF token) timed out. Refresh the page or sign in again and retry."
@@ -145,6 +147,31 @@ def normalize_safe_path(raw_path: str) -> tuple[Path | None, str | None]:
             return None, f"Monitoring system OS directory is restricted: {resolved}"
 
     return resolved, None
+
+
+def validate_cloud_windows_path(raw_path: str) -> tuple[str | None, str | None]:
+    """
+    Validate a Windows target path entered from the Cloud Dashboard without requiring
+    that path to exist on the Linux cloud server (it will be verified by the Windows Agent).
+    """
+    import ntpath
+
+    if not raw_path or not isinstance(raw_path, str):
+        return None, "Path is required."
+    cleaned = raw_path.strip().strip('"').strip("'")
+    if not cleaned:
+        return None, "Path cannot be empty."
+    if "\x00" in cleaned:
+        return None, "Path contains invalid null characters."
+
+    drive, tail = ntpath.splitdrive(cleaned)
+    if not drive or not tail.startswith("\\"):
+        return None, "Enter a full Windows path (e.g., C:\\Docs\\secret.docx or E:\\Omkar)."
+    norm = ntpath.normpath(cleaned)
+    lower = norm.lower()
+    if lower == r"c:\windows" or lower.startswith("c:\\windows\\"):
+        return None, f"Monitoring Windows OS directory is restricted: {norm}"
+    return norm, None
 
 
 def get_owned_target_or_404(db: Any, target_id: int, user: dict[str, Any]) -> dict[str, Any]:
