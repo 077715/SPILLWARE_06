@@ -23,6 +23,10 @@
       if (statusBadge && typeof data.active === "boolean") {
         statusBadge.textContent = data.active ? "ACTIVE (WATCHDOG RUNNING)" : "STOPPED";
         statusBadge.className = "sw-badge " + (data.active ? "sw-badge-active" : "sw-badge-stopped");
+        var startBtn = document.querySelector("[data-watch-start]");
+        var stopBtn = document.querySelector("[data-watch-stop]");
+        if (startBtn) startBtn.disabled = data.active;
+        if (stopBtn) stopBtn.disabled = !data.active;
       }
 
       if (Array.isArray(data.recent_events)) {

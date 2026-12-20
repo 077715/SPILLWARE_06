@@ -469,6 +469,9 @@ def investigation():
         target_id=target_id,
         label_filter=label_filter,
         versions=versions,
+        version_picker=versions[:200],
+        version_a_id=va_id,
+        version_b_id=vb_id,
         integrity_summary=integrity_summary,
         version_diff=version_diff,
         timeline=timeline,
@@ -627,7 +630,13 @@ def reports():
             (owner_id,),
         ).fetchall()
     ]
-    return render_template("owner/reports.html", targets=targets, reports=reqs)
+    selected_target_id = request.args.get("target_id", type=int)
+    return render_template(
+        "owner/reports.html",
+        targets=targets,
+        reports=reqs,
+        selected_target_id=selected_target_id,
+    )
 
 
 @owner_bp.route("/reports/request", methods=["POST"])

@@ -49,6 +49,8 @@ def require_csrf() -> None:
             msg = "Your session expired or the page security check (CSRF token) timed out. Refresh the page or sign in again and retry."
             if request.path.startswith("/api/"):
                 abort(403, description="Invalid or missing CSRF token.")
+            if request.headers.get("X-Auth-Ajax") == "1":
+                return jsonify({"ok": False, "csrf_expired": True, "category": "danger", "message": msg}), 403
             flash(msg, "danger")
             abort(403, description=msg)
 

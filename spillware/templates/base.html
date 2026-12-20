@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>{% block title %}{{ app_name }}{% endblock %} — {{ app_name }}</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/spillware-icon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/spillware.css') }}">
   {% block head_extra %}{% endblock %}
@@ -13,14 +14,12 @@
 {% if current_user and request.blueprint != 'auth' %}
 <div class="sw-shell">
   <aside id="sw-sidebar" class="sw-sidebar" aria-label="Primary Navigation">
-    <a href="{{ url_for('auth.index') }}" class="sw-brand text-decoration-none">
-      <div class="sw-brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 100 112" width="22" height="24" xmlns="http://www.w3.org/2000/svg"><path d="M50 4C44 26 14 54 14 78c0 18 16 32 36 32s36-14 36-32C86 54 56 26 50 4z" fill="#fff" opacity=".95"/><rect x="33" y="45" width="34" height="44" rx="5" fill="#db2777" stroke="#fff" stroke-width="2"/><path d="M40 58h20M40 67h14" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>
+    <a href="{{ url_for('auth.index') }}" class="sw-brand text-decoration-none flex-column align-items-start gap-1">
+      <div class="d-flex align-items-center gap-2">
+        <img src="{{ url_for('static', filename='img/spillware-icon.png') }}" alt="" style="height: 32px; width: auto; display: block;">
+        <span style="font-weight: 800; letter-spacing: -0.02em; font-size: 1.35rem; line-height: 1;"><span style="color: #db2777;">spill</span><span style="color: #111111;">ware</span></span>
       </div>
-      <div>
-        <div class="sw-brand-title">SPILLWARE</div>
-        <div class="sw-brand-sub">File Safety &amp; Evidence</div>
-      </div>
+      <div class="sw-brand-sub ps-1">File Safety &amp; Evidence</div>
     </a>
 
     <nav class="sw-nav">

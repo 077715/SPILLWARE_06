@@ -80,13 +80,18 @@ def test_01_to_04_auth_rbac_and_admin_owner_management(app_ctx):
     app, _db_path, _reports_dir, _tmp = app_ctx
     client = app.test_client()
 
-    # Scroll-driven 3D Homepage contains core story, 15 chapters, 3D canvas, and Sign-in carousel
+    # Scroll-driven 3D Homepage contains core story, 15 chapters, 3D canvas, logo, and Sign-in carousel
     home = client.get("/")
     assert home.status_code == 200
     assert client.get("/welcome").status_code == 200
-    assert client.get("/favicon.ico").status_code == 200
+    fav = client.get("/favicon.ico")
+    assert fav.status_code == 200
+    assert b"spillware-icon.png" in home.data
+    assert b"spill</span><span style=\"color:#111111\">ware</span>" in home.data
+    assert b"Manrope" in home.data
     assert b"What happened to my file?" in home.data
-    assert b"When data spill, we tell you the story." in home.data
+    assert b"When data spills, we tell you the story." in home.data
+    assert b"See how SPILLWARE watches your Windows files" not in home.data
     assert b'<canvas id="gl"' in home.data
     assert b"Traditional monitoring vs SPILLWARE" in home.data
     assert b"Contact &amp; FAQ" in home.data
@@ -97,24 +102,14 @@ def test_01_to_04_auth_rbac_and_admin_owner_management(app_ctx):
     assert client.get("/owner/dashboard").status_code == 302
     assert client.get("/api/monitoring/status").status_code == 401
 
-    # Controlled Admin Registration: must NOT grant immediate unrestricted admin privileges
-    adm_reg_csrf = _extract_csrf(home.data)
-    adm_reg = client.post(
-        "/admin-register",
-        data={
-            "csrf_token": adm_reg_csrf,
-            "full_name": "Pending Admin Two",
-            "email": "admin2@org.local",
-            "username": "admin_two",
-            "password": "AdminTwo#123",
-            "confirm_password": "AdminTwo#123",
-        },
-        follow_redirects=True,
-    )
-    assert adm_reg.status_code == 200
-    assert b"existing Administrator must approve" in adm_reg.data
-    # Pending admin is blocked from signing in
-    assert _login(client, "admin_two", "AdminTwo#123").status_code == 403
+    # Admin registration is removed; /admin-access shows Admin Sign In only
+    adm_page = client.get("/admin-access")
+    assert adm_page.status_code == 200
+    assert b"Administrator Sign In" in adm_page.data
+    assert b"Admin Register" not in adm_page.data
+    assert b"/admin-register" not in adm_page.data
+    assert client.get("/admin-register").status_code == 404
+    assert client.post("/admin-register", data={"csrf_token": _extract_csrf(home.data)}).status_code == 404
 
     # Self-registration creates a pending File Owner who cannot sign in until Admin approves
     login_page = client.get("/login?tab=register")
@@ -891,14 +886,12 @@ def test_20_error_page_csrf_role_and_method_handling(app_ctx):
     assert b"CSRF token" in bad_csrf.data
     assert b"Go to Sign In" in bad_csrf.data
 
-    # Direct GET on /register and /admin-register redirect cleanly to registration tabs
+    # Direct GET on /register redirects cleanly to registration tab; /admin-register is removed (404)
     reg_get = client.get("/register", follow_redirects=False)
     assert reg_get.status_code == 302
     assert "/login?tab=register" in reg_get.headers["Location"]
 
-    adm_reg_get = client.get("/admin-register", follow_redirects=False)
-    assert adm_reg_get.status_code == 302
-    assert "/admin-access?tab=register" in adm_reg_get.headers["Location"]
+    assert client.get("/admin-register", follow_redirects=False).status_code == 404
 
     # Wrong-role navigation shows actionable workspace link and role explanation
     admin_c = app.test_client()
@@ -912,3 +905,170 @@ def test_20_error_page_csrf_role_and_method_handling(app_ctx):
     m_err = admin_c.get("/owner/audit/collect")
     assert m_err.status_code == 405
     assert b"Action Not Allowed" in m_err.data
+
+
+def test_21_drawer_ajax_login_registration_and_field_preservation(app_ctx):
+    app, _db_path, _reports_dir, _tmp = app_ctx
+    client = app.test_client()
+
+    home = client.get("/")
+    assert home.status_code == 200
+    csrf = _extract_csrf(home.data)
+
+    # 1. Homepage Drawer AJAX Registration returns 201 JSON cleanly
+    reg_ok = client.post(
+        "/register",
+        headers={"X-Auth-Ajax": "1"},
+        data={
+            "csrf_token": csrf,
+            "full_name": "Ajax Owner",
+            "email": "ajax1@org.local",
+            "username": "ajaxuser1",
+            "password": "AjaxPass#123",
+            "confirm_password": "AjaxPass#123",
+        },
+    )
+    assert reg_ok.status_code == 201
+    assert reg_ok.get_json()["ok"] is True
+
+    # 2. Pending Owner AJAX login returns 403 JSON warning
+    pend_ajax = client.post(
+        "/login",
+        headers={"X-Auth-Ajax": "1"},
+        data={"csrf_token": csrf, "identifier": "ajaxuser1", "password": "AjaxPass#123"},
+    )
+    assert pend_ajax.status_code == 403
+    assert pend_ajax.get_json()["category"] == "warning"
+    assert "Waiting till Admin approves" in pend_ajax.get_json()["message"]
+
+    # 3. Stale CSRF AJAX POST returns csrf_expired: True JSON
+    stale_ajax = client.post(
+        "/login",
+        headers={"X-Auth-Ajax": "1"},
+        data={"csrf_token": "expired-token", "identifier": "admin", "password": "SpillwareAdmin#2026"},
+    )
+    assert stale_ajax.status_code == 403
+    assert stale_ajax.get_json()["csrf_expired"] is True
+
+    # 4. Standard duplicate registration preserves entered form fields on Register tab
+    dup_std = client.post(
+        "/register",
+        data={
+            "csrf_token": csrf,
+            "full_name": "Keep Full Name",
+            "email": "ajax1@org.local",
+            "username": "ajaxuser1",
+            "password": "AjaxPass#123",
+            "confirm_password": "AjaxPass#123",
+        },
+    )
+    assert dup_std.status_code == 409
+    assert b"Keep Full Name" in dup_std.data
+    assert b"already registered" in dup_std.data
+
+    # 5. AJAX Admin login returns direct redirect JSON and allows switching accounts via POST /login
+    adm_ajax = client.post(
+        "/login",
+        headers={"X-Auth-Ajax": "1"},
+        data={"csrf_token": csrf, "identifier": "admin", "password": "SpillwareAdmin#2026"},
+    )
+    assert adm_ajax.status_code == 200
+    assert adm_ajax.get_json()["ok"] is True
+    assert "/admin/dashboard" in adm_ajax.get_json()["redirect"]
+
+    _create_owner_via_admin(client, "switch_owner1", "Switch Owner", "switch1@org.local", "Switch#123")
+    fresh_csrf = _extract_csrf(client.get("/admin/dashboard").data)
+    switch_res = client.post(
+        "/login",
+        headers={"X-Auth-Ajax": "1"},
+        data={"csrf_token": fresh_csrf, "identifier": "switch_owner1", "password": "Switch#123"},
+    )
+    assert switch_res.status_code == 200
+    assert "/owner/dashboard" in switch_res.get_json()["redirect"]
+
+
+def test_22_time_reboot_baseline_and_preselected_report_target(app_ctx, tmp_path):
+    from spillware.services.time_integrity import record_time_check
+
+    app, db_path, _reports_dir, _ = app_ctx
+    adm_c = app.test_client()
+    _login(adm_c, "admin", "SpillwareAdmin#2026")
+    _create_owner_via_admin(adm_c, "modcheck1", "Mod Check", "mod1@org.local", "ModPass#123")
+
+    conn = connect_db(db_path)
+    try:
+        uid = int(conn.execute("SELECT id FROM users WHERE username = 'modcheck1'").fetchone()["id"])
+        t0 = datetime(2026, 12, 20, 10, 0, 0, tzinfo=timezone.utc)
+        # Establish baseline then trigger anomaly so DB has a larger prev curr_mono_ns
+        record_time_check(conn, owner_id=uid, session_id=None, curr_wall_iso=t0.isoformat(), curr_mono_ns=500_000_000_000)
+        r_anom = record_time_check(
+            conn,
+            owner_id=uid,
+            session_id=None,
+            curr_wall_iso=(t0 + timedelta(seconds=60)).isoformat(),
+            curr_mono_ns=510_000_000_000,
+        )
+        assert r_anom["is_anomaly"] is True
+
+        # Simulate OS reboot where monotonic_ns resets below prev_mono: must refresh baseline, NOT add false anomaly
+        r_reboot = record_time_check(
+            conn,
+            owner_id=uid,
+            session_id=None,
+            curr_wall_iso=(t0 + timedelta(seconds=120)).isoformat(),
+            curr_mono_ns=5_000_000_000,
+        )
+        conn.commit()
+        assert r_reboot["is_anomaly"] is False and r_reboot["recorded"] is False
+        assert conn.execute("SELECT COUNT(*) FROM time_integrity_checks WHERE owner_id = ?", (uid,)).fetchone()[0] == 1
+    finally:
+        conn.close()
+
+    # Verify target_id query param pre-selects target on /owner/reports and /owner/investigation preserves version picker
+    own_c = app.test_client()
+    _login(own_c, "modcheck1", "ModPass#123")
+    f = tmp_path / "doc_check.txt"
+    f.write_text("v1", encoding="utf-8")
+    dash = own_c.get("/owner/dashboard")
+    csrf = _extract_csrf(dash.data)
+    own_c.post("/owner/targets/add", data={"csrf_token": csrf, "target_type": "file", "target_path": str(f)})
+    f.write_text("v2 modified content", encoding="utf-8")
+    own_c.post("/owner/targets/rescan", data={"csrf_token": csrf})
+
+    conn = connect_db(db_path)
+    try:
+        tid = int(conn.execute("SELECT id FROM monitored_targets WHERE owner_id = ?", (uid,)).fetchone()["id"])
+    finally:
+        conn.close()
+
+    rep_page = own_c.get(f"/owner/reports?target_id={tid}")
+    assert rep_page.status_code == 200
+    assert f'<option value="{tid}" selected>'.encode() in rep_page.data
+
+    inv_page = own_c.get(f"/owner/investigation?target_id={tid}")
+    assert inv_page.status_code == 200
+    assert b"Version A" in inv_page.data and b"Version B" in inv_page.data
+
+    # Verify CopyTrace detects a renamed copy on removable media via SHA-256 match
+    usb_dir = tmp_path / "usb_sim"
+    usb_dir.mkdir()
+    (usb_dir / "renamed_usb_copy.txt").write_text("v2 modified content", encoding="utf-8")
+    conn = connect_db(db_path)
+    try:
+        from spillware.services.copytrace import run_copytrace_for_owner
+        from spillware.services.time_integrity import capture_timestamps
+
+        wt, mn = capture_timestamps()
+        u_cur = conn.execute(
+            "INSERT INTO usb_devices (owner_id, drive_letter, volume_label, device_name, serial_number, detection_source, connected_at, connected_mono_ns, is_connected) "
+            "VALUES (?, ?, 'TESTUSB', 'Test USB', 'SN1', 'test', ?, ?, 1)",
+            (uid, str(usb_dir), wt, mn),
+        )
+        usb_row = dict(conn.execute("SELECT * FROM usb_devices WHERE id = ?", (u_cur.lastrowid,)).fetchone())
+        corrs = run_copytrace_for_owner(conn, uid, usb_device_row=usb_row)
+        conn.commit()
+        assert len(corrs) == 1
+        assert corrs[0]["hash_match"] == 1
+        assert "renamed_usb_copy.txt" in corrs[0]["dest_file_path"]
+    finally:
+        conn.close()

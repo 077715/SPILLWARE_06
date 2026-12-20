@@ -103,7 +103,7 @@
 
       if (formType === "register") {
         if (!hasLetter || !hasDigit) {
-          return "Username must include both letters and numbers (e.g. omkar12).";
+          return "Username must include both letters and numbers (e.g. user125).";
         }
         return "";
       }
@@ -156,7 +156,7 @@
           return "Password must include both letters and numbers.";
         }
       } else {
-        if (raw.trim().length < 6) {
+        if (raw.trim().length < 4) {
           return "Password is incomplete — enter your full password.";
         }
       }
@@ -181,7 +181,10 @@
   function isExemptFocusTarget(rel) {
     if (!rel) return false;
     return Boolean(
-      rel.closest(".pw-tog, .sw-password-toggle, #drawer-close, #drawer-bg, [data-login-tab], [data-admin-tab], #tab-signin-btn, #tab-reg-btn")
+      rel.closest(
+        ".pw-tog, .sw-password-toggle, #drawer-close, #drawer-bg, [data-login-tab], [data-admin-tab], " +
+        "#tab-signin-btn, #tab-reg-btn, button[type='submit'], input[type='submit'], a[href], summary, [data-dr-role]"
+      )
     );
   }
 

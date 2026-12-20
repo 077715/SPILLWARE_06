@@ -8,11 +8,8 @@
   <nav class="sw-top-nav py-3">
     <div class="container d-flex justify-content-between align-items-center">
       <a href="{{ url_for('auth.index') }}" class="d-flex align-items-center gap-2 text-decoration-none">
-        <div class="sw-brand-mark">SW</div>
-        <div>
-          <div class="sw-brand-title">SPILLWARE</div>
-          <div class="sw-brand-sub">When data spills, we tell you the story.</div>
-        </div>
+        <img src="{{ url_for('static', filename='img/spillware-logo.png') }}" alt="SPILLWARE" style="height: 36px; width: auto; display: block;">
+        <div class="sw-brand-sub d-none d-sm-block">When data spills, we tell you the story.</div>
       </a>
       <div class="d-flex align-items-center gap-2">
         <a href="#footprint-story" class="btn btn-sw-outline btn-sm d-none d-md-inline-block">Footprint</a>
@@ -433,9 +430,11 @@
         <span class="small mono" style="color: var(--sw-text-muted);">Administrator Access</span>
         {% if current_user and current_user.role == 'admin' %}
           <a href="{{ url_for('admin.dashboard') }}" class="btn btn-sw-outline btn-sm">Admin Command Centre</a>
+        {% elif current_user %}
+          <a href="{{ url_for('owner.dashboard') }}" class="btn btn-sw-outline btn-sm">Open My Files</a>
         {% else %}
           <button type="button" id="open-admin-modal-btn" class="btn btn-sw-outline btn-sm">
-            Admin Login / Register
+            Admin Sign In
           </button>
         {% endif %}
       </div>
@@ -451,16 +450,11 @@
       <div class="modal-header">
         <div>
           <span class="sw-badge sw-badge-confirmed me-2">ADMINISTRATOR ACCESS</span>
-          <span id="adminAuthModalLabel" class="fw-bold">Admin Sign In &amp; Controlled Request</span>
+          <span id="adminAuthModalLabel" class="fw-bold">Admin Sign In</span>
         </div>
         <button type="button" class="btn-close btn-close-white-custom" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body p-4">
-        <div class="sw-pill-tabs mb-3">
-          <button type="button" class="sw-pill-tab active" data-admin-modal-tab="login">Admin Login</button>
-          <button type="button" class="sw-pill-tab" data-admin-modal-tab="register">Request Admin Access</button>
-        </div>
-
         <div id="admin-modal-login-pane">
           <form method="post" action="{{ url_for('auth.login') }}" data-loading-text="Signing In...">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -480,52 +474,8 @@
           </form>
         </div>
 
-        <div id="admin-modal-register-pane" class="d-none">
-          <div class="sw-alert sw-alert-info small mb-3">
-            Controlled Admin Provisioning: New Admin registrations require an existing Administrator's approval (or valid host Setup Key) before privileges are granted.
-          </div>
-          <form method="post" action="{{ url_for('auth.register_admin') }}" data-loading-text="Submitting...">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div class="mb-2">
-              <label class="form-label" for="m-areg-fn">Full Name</label>
-              <input id="m-areg-fn" name="full_name" type="text" class="form-control" required placeholder="Full Name">
-            </div>
-            <div class="row g-2 mb-2">
-              <div class="col-6">
-                <label class="form-label" for="m-areg-em">Email Address</label>
-                <input id="m-areg-em" name="email" type="email" class="form-control" required placeholder="admin2@org.local">
-              </div>
-              <div class="col-6">
-                <label class="form-label" for="m-areg-un">Username</label>
-                <input id="m-areg-un" name="username" type="text" class="form-control" required minlength="3" maxlength="32" placeholder="username">
-              </div>
-            </div>
-            <div class="row g-2 mb-2">
-              <div class="col-6">
-                <label class="form-label" for="m-areg-pw">Password (8+)</label>
-                <div class="sw-password-wrap">
-                  <input id="m-areg-pw" name="password" type="password" class="form-control pe-5" required minlength="8">
-                  <button type="button" class="sw-password-toggle" data-toggle-password="m-areg-pw">SHOW</button>
-                </div>
-              </div>
-              <div class="col-6">
-                <label class="form-label" for="m-areg-cpw">Confirm Password</label>
-                <div class="sw-password-wrap">
-                  <input id="m-areg-cpw" name="confirm_password" type="password" class="form-control pe-5" required minlength="8">
-                  <button type="button" class="sw-password-toggle" data-toggle-password="m-areg-cpw">SHOW</button>
-                </div>
-              </div>
-            </div>
-            <div class="mb-3">
-              <label class="form-label" for="m-areg-key">Host Setup Key (Optional — leave blank for Admin approval queue)</label>
-              <input id="m-areg-key" name="setup_key" type="password" class="form-control" placeholder="Optional provisioning key">
-            </div>
-            <button type="submit" class="btn btn-sw-primary w-100">Submit Admin Registration</button>
-          </form>
-        </div>
-
         <div class="text-center mt-3">
-          <a href="{{ url_for('auth.admin_access') }}" class="small">Open full-page Administrator Portal &rarr;</a>
+          <a href="{{ url_for('auth.admin_access') }}" class="small">Open full-page Administrator Sign In &rarr;</a>
         </div>
       </div>
     </div>

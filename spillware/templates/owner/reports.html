@@ -19,7 +19,7 @@
           <label class="form-label" for="rep-target">Choose Watched File or Folder</label>
           <select id="rep-target" name="target_id" class="form-select" required>
             {% for t in targets %}
-              <option value="{{ t.id }}">[{{ t.target_type|upper }}] {{ t.target_path }}</option>
+              <option value="{{ t.id }}" {% if selected_target_id == t.id %}selected{% endif %}>[{{ t.target_type|upper }}] {{ t.target_path }}</option>
             {% endfor %}
           </select>
         </div>

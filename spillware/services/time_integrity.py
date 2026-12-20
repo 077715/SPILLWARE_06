@@ -179,14 +179,19 @@ def record_time_check(
         if prev_row is not None:
             prev_pair = (str(prev_row["curr_wall_utc"]), int(prev_row["curr_mono_ns"]))
 
-    if prev_pair is None:
+    if prev_pair is None or curr_mono_ns < prev_pair[1]:
+        reason_msg = (
+            "Windows restarted since last check — clock baseline refreshed (not saved as an anomaly)."
+            if (prev_pair is not None and curr_mono_ns < prev_pair[1])
+            else "Clock baseline noted (normal checks are not saved; only suspicious clock changes are recorded)."
+        )
         result = {
             "wall_delta_sec": 0.0,
             "mono_delta_sec": 0.0,
             "drift_sec": 0.0,
             "is_anomaly": False,
             "severity": "normal",
-            "explanation": "Clock baseline noted (normal checks are not saved; only suspicious clock changes are recorded).",
+            "explanation": reason_msg,
             "recorded": False,
         }
     else:

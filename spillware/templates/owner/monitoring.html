@@ -34,13 +34,13 @@
       </form>
       <form method="post" action="{{ url_for('owner.start_monitoring') }}" data-loading-text="Starting...">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-sw-primary" {% if is_monitoring_active or active_targets_count == 0 %}disabled{% endif %}>
+        <button type="submit" class="btn btn-sw-primary" data-watch-start {% if is_monitoring_active or active_targets_count == 0 %}disabled{% endif %}>
           Start Watching
         </button>
       </form>
       <form method="post" action="{{ url_for('owner.stop_monitoring') }}" data-loading-text="Stopping...">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-sw-accent" {% if not is_monitoring_active %}disabled{% endif %}>
+        <button type="submit" class="btn btn-sw-accent" data-watch-stop {% if not is_monitoring_active %}disabled{% endif %}>
           Stop Watching
         </button>
       </form>

@@ -30,7 +30,17 @@ def _norm_case(path_str: str) -> str:
     return os.path.normcase(os.path.normpath(path_str))
 
 
-_IGNORED_DIR_NAMES = {".git", ".venv", "__pycache__", ".pytest_cache", "node_modules"}
+_IGNORED_DIR_NAMES = {
+    ".git",
+    ".venv",
+    "__pycache__",
+    ".pytest_cache",
+    "node_modules",
+    "dist",
+    "build",
+    ".next",
+    "site-packages",
+}
 _IGNORED_FILE_SUFFIXES = (".db-wal", ".db-shm", ".db-journal", ".tmp")
 
 
@@ -154,7 +164,7 @@ def capture_target_snapshot(
     Walk selected files & folders, compute SHA-256 digests, record baselines/changes
     (including 1-byte edits), and reconcile any files missing/deleted since the last snapshot.
     """
-    max_folder_files = 1500
+    max_folder_files = 4000
     stats = {"baselines": 0, "modified": 0, "deleted": 0}
 
     for tgt in targets:

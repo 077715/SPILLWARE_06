@@ -148,40 +148,74 @@ def _scan_removable_drive_for_matches(
     max_scanned_files: int = 1500,
 ) -> list[dict[str, Any]]:
     """
-    Safely scan files on a mounted removable drive for matching filenames/sizes/SHA-256
-    against an owner's monitored files. Bounded to avoid hanging on huge drives.
+    Safely scan files on a mounted removable drive for matching filenames OR matching
+    exact sizes + SHA-256 digests against an owner's monitored files.
     """
     matches: list[dict[str, Any]] = []
     root = Path(drive_letter)
     if not root.exists():
         return matches
 
-    by_name = {}
+    by_name: dict[str, list[dict[str, Any]]] = {}
+    by_size: dict[int, list[dict[str, Any]]] = {}
+    by_sha: dict[str, list[dict[str, Any]]] = {}
     for mf in monitored_files:
         name_lower = Path(mf["file_path"]).name.lower()
         by_name.setdefault(name_lower, []).append(mf)
+        fsize = mf.get("file_size")
+        if fsize is not None and int(fsize) > 0:
+            by_size.setdefault(int(fsize), []).append(mf)
+        if mf.get("sha256_hash"):
+            by_sha.setdefault(str(mf["sha256_hash"]), []).append(mf)
 
+    seen_pairs: set[tuple[str, str]] = set()
     scanned = 0
     try:
-        for dirpath, _dirnames, filenames in os.walk(root):
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [
+                d for d in dirnames
+                if d.lower() not in ("$recycle.bin", "system volume information")
+            ]
             for fname in filenames:
                 scanned += 1
                 if scanned > max_scanned_files:
                     return matches
                 fname_lower = fname.lower()
-                if fname_lower not in by_name:
-                    continue
                 candidate_path = Path(dirpath) / fname
+                name_candidates = by_name.get(fname_lower, [])
+
+                size_match = False
+                if not name_candidates and by_size:
+                    try:
+                        size_match = candidate_path.stat().st_size in by_size
+                    except OSError:
+                        size_match = False
+
+                if not name_candidates and not size_match:
+                    continue
+
                 dest_sha, dest_size, err = compute_file_sha256(candidate_path)
                 if err or dest_sha is None:
                     continue
-                for mf in by_name[fname_lower]:
+
+                matched_mfs: list[dict[str, Any]] = []
+                matched_mfs.extend(name_candidates)
+                for smf in by_sha.get(dest_sha, []):
+                    if smf not in matched_mfs:
+                        matched_mfs.append(smf)
+
+                for mf in matched_mfs:
+                    pair_key = (mf["file_path"], str(candidate_path))
+                    if pair_key in seen_pairs:
+                        continue
+                    seen_pairs.add(pair_key)
                     matches.append({
                         "monitored_file": mf,
                         "dest_file_path": str(candidate_path),
                         "dest_sha256": dest_sha,
                         "dest_size": dest_size,
                         "hash_match": mf["sha256_hash"] == dest_sha,
+                        "filename_match": Path(mf["file_path"]).name.lower() == fname_lower,
                     })
     except OSError:
         pass
@@ -287,7 +321,7 @@ def run_copytrace_for_owner(
                 has_process_info=bool(proc_name),
                 overlapping_gaps=gaps_count,
                 has_time_anomaly=anomaly_count > 0,
-                filename_match=True,
+                filename_match=bool(m.get("filename_match", True)),
             )
 
             cursor = conn.execute(

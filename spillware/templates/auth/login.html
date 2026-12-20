@@ -41,7 +41,7 @@
     <div class="sw-login-card sw-animate-in">
       <div class="d-flex align-items-center gap-2 mb-3">
         <div class="sw-brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 100 112" width="22" height="24" xmlns="http://www.w3.org/2000/svg"><path d="M50 4C44 26 14 54 14 78c0 18 16 32 36 32s36-14 36-32C86 54 56 26 50 4z" fill="#fff" opacity=".95"/><rect x="33" y="45" width="34" height="44" rx="5" fill="#db2777" stroke="#fff" stroke-width="2"/><path d="M40 58h20M40 67h14" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>
+          <img src="{{ url_for('static', filename='img/spillware-icon.png') }}" alt="SPILLWARE" style="width: 28px; height: 28px; object-fit: contain;">
         </div>
         <div>
           <div class="fw-bold">File Owner Sign In</div>
@@ -57,7 +57,8 @@
         {% endif %}
       {% endwith %}
 
-      {% set active_tab = request.args.get('tab', 'owner_login') %}
+      {% set active_tab = active_tab|default(request.args.get('tab', 'owner_login')) %}
+      {% set reg_vals = entered_reg|default({}) %}
       <div class="sw-pill-tabs mb-3" role="tablist">
         <button type="button" class="sw-pill-tab {% if active_tab != 'register' %}active{% endif %}" data-login-tab="owner_login">Sign In</button>
         <button type="button" class="sw-pill-tab {% if active_tab == 'register' %}active{% endif %}" data-login-tab="register">Register File Owner</button>
@@ -70,7 +71,7 @@
           <input type="hidden" name="expected_role" value="owner">
           <div class="mb-3">
             <label for="owner-identifier" class="form-label">Email Address or Username</label>
-            <input id="owner-identifier" name="identifier" type="text" class="form-control" required autocomplete="username" placeholder="username or email@org.local">
+            <input id="owner-identifier" name="identifier" type="text" class="form-control" required autocomplete="username" value="{{ entered_identifier|default('') }}" placeholder="username123 or email@org.local">
           </div>
           <div class="mb-3">
             <div class="d-flex justify-content-between align-items-center">
@@ -92,30 +93,30 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="mb-2">
             <label for="reg-fn" class="form-label">Full Name</label>
-            <input id="reg-fn" name="full_name" type="text" class="form-control" required placeholder="Full Name">
+            <input id="reg-fn" name="full_name" type="text" class="form-control" required value="{{ reg_vals.get('full_name', '') }}" placeholder="Full Name">
           </div>
           <div class="row g-2 mb-2">
-            <div class="col-6">
+            <div class="col-sm-6">
               <label for="reg-em" class="form-label">Email Address</label>
-              <input id="reg-em" name="email" type="email" class="form-control" required placeholder="owner@org.local">
+              <input id="reg-em" name="email" type="email" class="form-control" required value="{{ reg_vals.get('email', '') }}" placeholder="owner@org.local">
             </div>
-            <div class="col-6">
+            <div class="col-sm-6">
               <label for="reg-u" class="form-label">Username</label>
-              <input id="reg-u" name="username" type="text" class="form-control" required minlength="3" maxlength="32" placeholder="username">
+              <input id="reg-u" name="username" type="text" class="form-control" required minlength="3" maxlength="32" value="{{ reg_vals.get('username', '') }}" placeholder="letters &amp; numbers (e.g. user1234)">
             </div>
           </div>
           <div class="row g-2 mb-3">
-            <div class="col-6">
+            <div class="col-sm-6">
               <label for="reg-pw" class="form-label">Password (8+)</label>
               <div class="sw-password-wrap">
-                <input id="reg-pw" name="password" type="password" class="form-control pe-5" required minlength="8">
+                <input id="reg-pw" name="password" type="password" class="form-control pe-5" required minlength="8" placeholder="Letters &amp; numbers">
                 <button type="button" class="sw-password-toggle" data-toggle-password="reg-pw">SHOW</button>
               </div>
             </div>
-            <div class="col-6">
+            <div class="col-sm-6">
               <label for="reg-cpw" class="form-label">Confirm Password</label>
               <div class="sw-password-wrap">
-                <input id="reg-cpw" name="confirm_password" type="password" class="form-control pe-5" required minlength="8">
+                <input id="reg-cpw" name="confirm_password" type="password" class="form-control pe-5" required minlength="8" placeholder="Re-enter password">
                 <button type="button" class="sw-password-toggle" data-toggle-password="reg-cpw">SHOW</button>
               </div>
             </div>

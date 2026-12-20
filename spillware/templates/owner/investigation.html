@@ -210,19 +210,20 @@
       {% if versions|length >= 2 %}
       <form method="get" action="{{ url_for('owner.investigation') }}" class="row g-2 align-items-end mt-2 pt-2 border-top border-secondary-subtle">
         <input type="hidden" name="target_id" value="{{ target_id }}">
+        <input type="hidden" name="label" value="{{ label_filter }}">
         <div class="col-4">
           <label class="form-label small">Version A</label>
           <select name="version_a" class="form-select form-select-sm">
-            {% for v in versions %}
-              <option value="{{ v.id }}">v{{ v.version_num }} &middot; {{ v.file_path.split('\\')[-1] }}</option>
+            {% for v in version_picker %}
+              <option value="{{ v.id }}" {% if v.id == version_a_id %}selected{% endif %}>v{{ v.version_num }} &middot; {{ v.file_path.split('\\')[-1] }}</option>
             {% endfor %}
           </select>
         </div>
         <div class="col-4">
           <label class="form-label small">Version B</label>
           <select name="version_b" class="form-select form-select-sm">
-            {% for v in versions %}
-              <option value="{{ v.id }}" {% if loop.index == 2 %}selected{% endif %}>v{{ v.version_num }} &middot; {{ v.file_path.split('\\')[-1] }}</option>
+            {% for v in version_picker %}
+              <option value="{{ v.id }}" {% if (version_b_id and v.id == version_b_id) or (not version_b_id and loop.index == 2) %}selected{% endif %}>v{{ v.version_num }} &middot; {{ v.file_path.split('\\')[-1] }}</option>
             {% endfor %}
           </select>
         </div>

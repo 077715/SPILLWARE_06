@@ -9,7 +9,7 @@
   <form method="get" action="{{ url_for('admin.investigations') }}" class="row g-3 align-items-end">
     <div class="col-md-4">
       <label class="form-label" for="admin-owner-select">Choose File Owner</label>
-      <select id="admin-owner-select" name="owner_id" class="form-select">
+      <select id="admin-owner-select" name="owner_id" class="form-select" onchange="this.form.submit()">
         {% for o in owners %}
           <option value="{{ o.id }}" {% if o.id == selected_owner_id %}selected{% endif %}>
             {{ o.full_name }} (@{{ o.username }})

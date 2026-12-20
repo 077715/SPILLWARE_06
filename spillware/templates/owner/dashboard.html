@@ -205,7 +205,7 @@
               <td>
                 <div class="d-flex gap-2 flex-wrap">
                   <a href="{{ url_for('owner.investigation', target_id=t.id) }}" class="btn btn-sw-primary btn-sm">View Timeline</a>
-                  <a href="{{ url_for('owner.reports') }}" class="btn btn-sw-outline btn-sm">Report</a>
+                  <a href="{{ url_for('owner.reports', target_id=t.id) }}" class="btn btn-sw-outline btn-sm">Report</a>
                   <form method="post" action="{{ url_for('owner.remove_target', target_id=t.id) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-sw-outline btn-sm">Remove</button>

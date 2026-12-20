@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+from ctypes import wintypes
 import os
 import sys
 from typing import Any
@@ -16,6 +17,82 @@ else:  # pragma: no cover - non-Windows fallback
 
 
 DRIVE_REMOVABLE = 2
+BUS_TYPE_USB = 7
+_IOCTL_STORAGE_QUERY_PROPERTY = 0x2D1400
+
+
+class _STORAGE_PROPERTY_QUERY(ctypes.Structure):
+    _fields_ = [
+        ("PropertyId", ctypes.c_uint32),
+        ("QueryType", ctypes.c_uint32),
+        ("AdditionalParameters", ctypes.c_byte * 1),
+    ]
+
+
+class _STORAGE_DEVICE_DESCRIPTOR(ctypes.Structure):
+    _fields_ = [
+        ("Version", ctypes.c_uint32),
+        ("Size", ctypes.c_uint32),
+        ("DeviceType", ctypes.c_ubyte),
+        ("DeviceTypeModifier", ctypes.c_ubyte),
+        ("RemovableMedia", ctypes.c_ubyte),
+        ("CommandQueueing", ctypes.c_ubyte),
+        ("VendorIdOffset", ctypes.c_uint32),
+        ("ProductIdOffset", ctypes.c_uint32),
+        ("ProductRevisionOffset", ctypes.c_uint32),
+        ("SerialNumberOffset", ctypes.c_uint32),
+        ("BusType", ctypes.c_uint32),
+        ("RawPropertiesLength", ctypes.c_uint32),
+        ("RawDeviceProperties", ctypes.c_byte * 512),
+    ]
+
+
+def _is_usb_bus_drive(mountpoint: str) -> bool:
+    """Return True if the Windows volume sits on a USB bus (catches external USB SSD/HDD too)."""
+    if sys.platform != "win32":
+        return False
+    drive = os.path.normpath(str(mountpoint)).rstrip("\\")
+    if len(drive) != 2 or drive[1] != ":":
+        return False
+    try:
+        k32 = ctypes.windll.kernel32
+        handle = k32.CreateFileW(f"\\\\.\\{drive}", 0, 0x3, None, 3, 0, None)
+        invalid = ctypes.c_void_p(-1).value
+        if not handle or handle == invalid:
+            return False
+        try:
+            query = _STORAGE_PROPERTY_QUERY(0, 0)
+            desc = _STORAGE_DEVICE_DESCRIPTOR()
+            bytes_ret = wintypes.DWORD(0)
+            ok = k32.DeviceIoControl(
+                handle,
+                _IOCTL_STORAGE_QUERY_PROPERTY,
+                ctypes.byref(query),
+                ctypes.sizeof(query),
+                ctypes.byref(desc),
+                ctypes.sizeof(desc),
+                ctypes.byref(bytes_ret),
+                None,
+            )
+            return bool(ok) and int(desc.BusType) == BUS_TYPE_USB
+        finally:
+            k32.CloseHandle(handle)
+    except Exception:
+        return False
+
+
+def _has_present_wpd_mtp_device() -> bool:
+    """Return True if a Windows Portable Device (e.g., phone in MTP mode) is attached."""
+    if sys.platform != "win32":
+        return False
+    try:
+        cfg = ctypes.windll.cfgmgr32
+        sz = wintypes.ULONG(0)
+        # CM_GETIDLIST_FILTER_CLASS (0x200) | CM_GETIDLIST_FILTER_PRESENT (0x100)
+        res = cfg.CM_Get_Device_ID_List_SizeW(ctypes.byref(sz), "WPD", 0x300)
+        return res == 0 and int(sz.value) > 2
+    except Exception:
+        return False
 
 
 def _get_win_drive_type(mountpoint: str) -> int | None:
@@ -110,7 +187,11 @@ def detect_connected_usb_drives() -> tuple[list[dict[str, Any]], list[str]]:
     for part in partitions:
         opts_lower = (part.opts or "").lower()
         win_type = _get_win_drive_type(part.mountpoint)
-        is_removable = ("removable" in opts_lower) or (win_type == DRIVE_REMOVABLE)
+        is_removable = (
+            ("removable" in opts_lower)
+            or (win_type == DRIVE_REMOVABLE)
+            or _is_usb_bus_drive(part.mountpoint)
+        )
         if not is_removable:
             continue
 
@@ -136,5 +217,11 @@ def detect_connected_usb_drives() -> tuple[list[dict[str, Any]], list[str]]:
             "total_bytes": total_bytes,
             "free_bytes": free_bytes,
         })
+
+    if not drives and _has_present_wpd_mtp_device():
+        notes.append(
+            "A phone / MTP device is plugged in without a Windows drive letter. "
+            "Windows does not give MTP phones a drive letter (like G:\\), so CopyTrace SHA-256 scanning requires a USB flash drive or external USB disk."
+        )
 
     return drives, notes

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
-from flask import Blueprint, Response, current_app, flash, g, redirect, render_template, request, session, url_for
+from flask import Blueprint, Response, current_app, flash, g, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 
 from spillware.database import get_db
 from spillware.security import get_csrf_token, hash_password, verify_password
@@ -136,12 +136,15 @@ def classic_home():
 
 @auth_bp.route("/favicon.ico")
 def favicon():
-    """Serve crisp SVG brand favicon so browsers never log a 404."""
+    """Serve the SPILLWARE brand icon PNG so browsers never log a 404."""
+    img_dir = Path(current_app.static_folder or "") / "img"
+    icon_file = img_dir / "spillware-icon.png"
+    if icon_file.exists():
+        return send_from_directory(img_dir, "spillware-icon.png", mimetype="image/png")
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
-        '<rect width="32" height="32" rx="7" fill="#0f3a40"/>'
-        '<path d="M7 11h18M7 16h12M7 21h18" stroke="#b8ff3b" stroke-width="2.6" stroke-linecap="round"/>'
-        '<circle cx="24" cy="16" r="2.8" fill="#ff6b2c"/>'
+        '<rect width="32" height="32" rx="7" fill="#fff2f7"/>'
+        '<path d="M7 11h18M7 16h12M7 21h18" stroke="#db2777" stroke-width="2.6" stroke-linecap="round"/>'
         '</svg>'
     )
     return Response(svg, mimetype="image/svg+xml")
@@ -149,7 +152,7 @@ def favicon():
 
 @auth_bp.route("/admin-access")
 def admin_access():
-    """Dedicated Administrator Sign In / Controlled Registration page."""
+    """Dedicated Administrator Sign In page (Admin registration disabled)."""
     if getattr(g, "current_user", None) is not None:
         if g.current_user["role"] == "admin":
             return redirect(url_for("admin.dashboard"))
@@ -171,9 +174,20 @@ def _validate_login_identifier(identifier: str) -> str | None:
     return None
 
 
+def _wants_ajax_auth() -> bool:
+    return request.headers.get("X-Auth-Ajax") == "1"
+
+
+def _auth_fail(template: str, msg: str, *, category: str = "danger", status: int = 400, **ctx):
+    if _wants_ajax_auth():
+        return jsonify({"ok": False, "category": category, "message": msg}), status
+    flash(msg, category)
+    return render_template(template, **ctx), status
+
+
 @auth_bp.route("/login", methods=["GET", "POST"])
 def login():
-    if getattr(g, "current_user", None) is not None:
+    if request.method == "GET" and getattr(g, "current_user", None) is not None:
         if g.current_user["role"] == "admin":
             return redirect(url_for("admin.dashboard"))
         return redirect(url_for("owner.dashboard"))
@@ -182,25 +196,28 @@ def login():
         identifier = (request.form.get("identifier") or request.form.get("username") or "").strip()
         password = request.form.get("password") or ""
         expected_role = (request.form.get("expected_role") or "").strip().lower()
-        error_target = "auth.admin_access" if expected_role == "admin" else "auth.login"
+        target_tpl = "auth/admin_access.html" if expected_role == "admin" else "auth/login.html"
 
         id_err = _validate_login_identifier(identifier)
         if id_err or not password or not password.strip():
-            flash(id_err or "Enter your password.", "danger")
-            return render_template(
-                "auth/admin_access.html" if expected_role == "admin" else "auth/login.html"
-            ), 400
+            return _auth_fail(
+                target_tpl,
+                id_err or "Enter your password.",
+                status=400,
+                entered_identifier=identifier,
+            )
 
         db = get_db()
         rate_key = _client_rate_key()
         if expected_role == "admin":
             wait_sec = _check_rate_limit(db, "admin_login", rate_key)
             if wait_sec is not None:
-                flash(
+                return _auth_fail(
+                    "auth/admin_access.html",
                     f"Too many failed Admin sign-in attempts. Wait {wait_sec} second(s) before trying again.",
-                    "danger",
+                    status=429,
+                    entered_identifier=identifier,
                 )
-                return render_template("auth/admin_access.html"), 429
 
         user = db.execute(
             "SELECT * FROM users WHERE username = ? OR LOWER(email) = LOWER(?)",
@@ -211,11 +228,12 @@ def login():
         if is_admin_target and expected_role != "admin":
             wait_sec = _check_rate_limit(db, "admin_login", rate_key)
             if wait_sec is not None:
-                flash(
+                return _auth_fail(
+                    "auth/login.html",
                     f"Too many failed Admin sign-in attempts. Wait {wait_sec} second(s) before trying again.",
-                    "danger",
+                    status=429,
+                    entered_identifier=identifier,
                 )
-                return render_template("auth/login.html"), 429
 
         if user is None or not verify_password(user["password_hash"], password):
             if is_admin_target:
@@ -239,52 +257,58 @@ def login():
                         mono_ns=mono_ns,
                     )
                     db.commit()
-                    flash(
+                    return _auth_fail(
+                        target_tpl,
                         f"Too many failed Admin sign-in attempts. Locked for {lock_sec // 60} minutes.",
-                        "danger",
+                        status=429,
+                        entered_identifier=identifier,
                     )
-                    return render_template(
-                        "auth/admin_access.html" if expected_role == "admin" else "auth/login.html"
-                    ), 429
-                flash(
+                return _auth_fail(
+                    target_tpl,
                     f"Invalid email/username or password. {rem} Admin attempt(s) left before temporary lockout.",
-                    "danger",
+                    status=401,
+                    entered_identifier=identifier,
                 )
-            else:
-                flash("Invalid email/username or password.", "danger")
-            return render_template(
-                "auth/admin_access.html" if expected_role == "admin" else "auth/login.html"
-            ), 401
+            return _auth_fail(
+                target_tpl,
+                "Invalid email/username or password.",
+                status=401,
+                entered_identifier=identifier,
+            )
 
         if expected_role in ("admin", "owner") and user["role"] != expected_role:
-            flash(
+            return _auth_fail(
+                target_tpl,
                 f"This account holds role '{user['role'].upper()}'. Use the {user['role'].title()} sign-in portal.",
-                "warning",
+                category="warning",
+                status=403,
+                entered_identifier=identifier,
             )
-            return render_template(
-                "auth/admin_access.html" if expected_role == "admin" else "auth/login.html"
-            ), 403
 
         if user["approval_status"] == "pending":
-            flash(
+            return _auth_fail(
+                target_tpl,
                 "Waiting till Admin approves: your account registration is pending Administrator approval before you can sign in.",
-                "warning",
+                category="warning",
+                status=403,
+                entered_identifier=identifier,
             )
-            return render_template(
-                "auth/admin_access.html" if expected_role == "admin" else "auth/login.html"
-            ), 403
 
         if user["approval_status"] == "rejected":
-            flash("Your account registration was rejected by an Administrator.", "danger")
-            return render_template(
-                "auth/admin_access.html" if expected_role == "admin" else "auth/login.html"
-            ), 403
+            return _auth_fail(
+                target_tpl,
+                "Your account registration was rejected by an Administrator.",
+                status=403,
+                entered_identifier=identifier,
+            )
 
         if not user["is_active"]:
-            flash("This account is disabled. Contact your SPILLWARE administrator.", "danger")
-            return render_template(
-                "auth/admin_access.html" if expected_role == "admin" else "auth/login.html"
-            ), 403
+            return _auth_fail(
+                target_tpl,
+                "This account is disabled. Contact your SPILLWARE administrator.",
+                status=403,
+                entered_identifier=identifier,
+            )
 
         if user["role"] == "admin":
             _clear_rate_limit(db, "admin_login", rate_key)
@@ -311,10 +335,11 @@ def login():
         session["role"] = user["role"]
         get_csrf_token()
 
+        dest = url_for("admin.dashboard") if user["role"] == "admin" else url_for("owner.dashboard")
         flash(f"Signed in as {user['full_name']} ({user['role'].upper()}).", "success")
-        if user["role"] == "admin":
-            return redirect(url_for("admin.dashboard"))
-        return redirect(url_for("owner.dashboard"))
+        if _wants_ajax_auth():
+            return jsonify({"ok": True, "redirect": dest})
+        return redirect(dest)
 
     return render_template("auth/login.html")
 
@@ -349,15 +374,34 @@ def _validate_registration_fields():
 @auth_bp.route("/register", methods=["GET", "POST"])
 def register_owner():
     """Self-registration strictly for File Owners (awaits Admin approval)."""
-    if getattr(g, "current_user", None) is not None:
-        return redirect(url_for("auth.index"))
     if request.method == "GET":
+        if getattr(g, "current_user", None) is not None:
+            return redirect(url_for("auth.index"))
         return redirect(url_for("auth.login", tab="register"))
 
+    if getattr(g, "current_user", None) is not None:
+        if _wants_ajax_auth():
+            return jsonify({
+                "ok": False,
+                "category": "warning",
+                "message": "You are already signed in. Sign out first to register a new File Owner account.",
+            }), 400
+        return redirect(url_for("auth.index"))
+
+    entered_reg = {
+        "full_name": (request.form.get("full_name") or "").strip(),
+        "email": (request.form.get("email") or "").strip().lower(),
+        "username": (request.form.get("username") or "").strip(),
+    }
     data, err = _validate_registration_fields()
     if err or data is None:
-        flash(err or "Invalid registration details.", "danger")
-        return redirect(url_for("auth.login", tab="register"))
+        return _auth_fail(
+            "auth/login.html",
+            err or "Invalid registration details.",
+            status=400,
+            active_tab="register",
+            entered_reg=entered_reg,
+        )
 
     db = get_db()
     dup = db.execute(
@@ -365,8 +409,13 @@ def register_owner():
         (data["username"], data["email"]),
     ).fetchone()
     if dup is not None:
-        flash("Username or email address is already registered.", "danger")
-        return redirect(url_for("auth.login", tab="register"))
+        return _auth_fail(
+            "auth/login.html",
+            "Username or email address is already registered.",
+            status=409,
+            active_tab="register",
+            entered_reg=entered_reg,
+        )
 
     wall_ts, mono_ns = capture_timestamps()
     cur = db.execute(
@@ -390,98 +439,11 @@ def register_owner():
     )
     db.commit()
 
-    flash(
-        f"File Owner registration submitted for '{data['username']}'. An Administrator must approve your account before sign-in.",
-        "info",
-    )
+    ok_msg = f"File Owner registration submitted for '{data['username']}'. An Administrator must approve your account before sign-in."
+    if _wants_ajax_auth():
+        return jsonify({"ok": True, "category": "info", "message": ok_msg}), 201
+    flash(ok_msg, "info")
     return redirect(url_for("auth.login"))
-
-
-@auth_bp.route("/admin-register", methods=["GET", "POST"])
-def register_admin():
-    """
-    Controlled Administrator registration:
-    - Never grants immediate unrestricted admin privileges publicly.
-    - If an approved admin already exists, the request is queued as 'pending' (is_active = 0)
-      unless a valid host-configured SPILLWARE_ADMIN_SETUP_KEY is supplied.
-    """
-    if getattr(g, "current_user", None) is not None:
-        return redirect(url_for("auth.index"))
-    if request.method == "GET":
-        return redirect(url_for("auth.admin_access", tab="register"))
-
-    data, err = _validate_registration_fields()
-    if err or data is None:
-        flash(err or "Invalid administrator registration details.", "danger")
-        return redirect(url_for("auth.admin_access", tab="register"))
-
-    db = get_db()
-    dup = db.execute(
-        "SELECT id FROM users WHERE username = ? OR LOWER(email) = LOWER(?)",
-        (data["username"], data["email"]),
-    ).fetchone()
-    if dup is not None:
-        flash("Username or email address is already registered.", "danger")
-        return redirect(url_for("auth.admin_access", tab="register"))
-
-    setup_key_submitted = (request.form.get("setup_key") or "").strip()
-    configured_setup_key = os.environ.get("SPILLWARE_ADMIN_SETUP_KEY", "")
-    existing_admin_count = int(
-        db.execute("SELECT COUNT(*) FROM users WHERE role = 'admin' AND approval_status = 'approved'").fetchone()[0]
-    )
-
-    has_valid_setup_key = bool(configured_setup_key) and secrets.compare_digest(
-        setup_key_submitted, configured_setup_key
-    )
-    if existing_admin_count == 0 or has_valid_setup_key:
-        approval_status = "approved"
-        is_active = 1
-    else:
-        approval_status = "pending"
-        is_active = 0
-
-    wall_ts, mono_ns = capture_timestamps()
-    cur = db.execute(
-        """
-        INSERT INTO users (
-            username, full_name, email, password_hash,
-            role, approval_status, is_active, created_at
-        ) VALUES (?, ?, ?, ?, 'admin', ?, ?, ?)
-        """,
-        (
-            data["username"],
-            data["full_name"],
-            data["email"],
-            hash_password(data["password"]),
-            approval_status,
-            is_active,
-            wall_ts,
-        ),
-    )
-    new_id = int(cur.lastrowid)
-    append_ledger_entry(
-        db,
-        owner_id=None,
-        record_type="admin_registration_requested",
-        record_ref_id=new_id,
-        payload={
-            "username": data["username"],
-            "email": data["email"],
-            "approval_status": approval_status,
-        },
-        wall_timestamp=wall_ts,
-        mono_ns=mono_ns,
-    )
-    db.commit()
-
-    if approval_status == "approved":
-        flash(f"Administrator account '{data['username']}' created. You may now sign in.", "success")
-    else:
-        flash(
-            f"Administrator request submitted for '{data['username']}'. An existing Administrator must approve this request before sign-in is allowed.",
-            "info",
-        )
-    return redirect(url_for("auth.admin_access"))
 
 
 def _mask_email(email: str) -> str:
@@ -547,7 +509,7 @@ def _send_owner_otp_email(recipient_email: str, full_name: str, otp_code: str) -
 
     return (
         "local_outbox",
-        f"{outbox_note}Account approved! A 6-digit OTP was generated for {masked} (no live mail server configured, so use the local code shown below).",
+        f"{outbox_note}Account approved! Your 6-digit local OTP for {masked} is ready below (no external email server needed).",
     )
 
 
@@ -570,7 +532,7 @@ def forgot_password():
         id_err = _validate_login_identifier(identifier)
         if id_err:
             flash(id_err, "danger")
-            return render_template("auth/forgot_password.html"), 400
+            return render_template("auth/forgot_password.html", entered_identifier=identifier), 400
 
         user = db.execute(
             "SELECT * FROM users WHERE (LOWER(email) = LOWER(?) OR username = ?) AND role = 'owner'",
@@ -587,19 +549,19 @@ def forgot_password():
             )
             if lock_sec is not None:
                 flash("Too many failed attempts. Please wait 5 minutes before trying again.", "danger")
-                return render_template("auth/forgot_password.html"), 429
+                return render_template("auth/forgot_password.html", entered_identifier=identifier), 429
             flash(f"No File Owner account found for that email or username ({rem} attempt(s) left).", "danger")
-            return render_template("auth/forgot_password.html"), 404
+            return render_template("auth/forgot_password.html", entered_identifier=identifier), 404
 
         if user["approval_status"] == "pending":
             flash(
                 "Account not approved yet: Waiting till Admin approves your File Owner account before an OTP can be sent.",
                 "warning",
             )
-            return render_template("auth/forgot_password.html"), 403
+            return render_template("auth/forgot_password.html", entered_identifier=identifier), 403
         if user["approval_status"] == "rejected" or not user["is_active"]:
             flash("This File Owner account is disabled or rejected. Contact your Administrator.", "danger")
-            return render_template("auth/forgot_password.html"), 403
+            return render_template("auth/forgot_password.html", entered_identifier=identifier), 403
 
         otp_code = f"{secrets.randbelow(1_000_000):06d}"
         otp_hash = hashlib.sha256(otp_code.encode("utf-8")).hexdigest()

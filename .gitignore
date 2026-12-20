@@ -1,7 +1,7 @@
-@'
 # Python cache
 __pycache__/
 *.py[cod]
+.pytest_cache/
 
 # Virtual environments
 venv/
@@ -20,6 +20,6 @@ instance/
 # Logs
 *.log
 
-# Temporary files
+# OS / Editor
 .DS_Store
-'@ | Set-Content .gitignore
+Thumbs.db

@@ -27,7 +27,7 @@
     <div class="sw-login-card sw-animate-in">
       <div class="d-flex align-items-center gap-2 mb-3">
         <div class="sw-brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 100 112" width="22" height="24" xmlns="http://www.w3.org/2000/svg"><path d="M50 4C44 26 14 54 14 78c0 18 16 32 36 32s36-14 36-32C86 54 56 26 50 4z" fill="#fff" opacity=".95"/><rect x="33" y="45" width="34" height="44" rx="5" fill="#db2777" stroke="#fff" stroke-width="2"/><path d="M40 58h20M40 67h14" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>
+          <img src="{{ url_for('static', filename='img/spillware-icon.png') }}" alt="SPILLWARE" style="width: 28px; height: 28px; object-fit: contain;">
         </div>
         <div>
           <div class="fw-bold">Verify OTP &amp; Sign In</div>
@@ -44,35 +44,41 @@
       {% endwith %}
 
       {% if local_otp_preview %}
-      <div class="sw-alert sw-alert-success small" role="status">
-        <strong>Your Local Email OTP Code:</strong>
-        <span class="mono fs-6 ms-1" id="local-otp-code">{{ local_otp_preview }}</span>
+      <div class="sw-alert sw-alert-success small d-flex justify-content-between align-items-center gap-2" role="status">
+        <div>
+          <strong>Your Built-In Local OTP:</strong>
+          <span class="mono fs-6 ms-1" id="local-otp-code">{{ local_otp_preview }}</span>
+        </div>
+        <button type="button" class="btn btn-sw-outline btn-sm" id="fill-local-otp-btn">Use Code</button>
       </div>
       {% endif %}
 
-      <form method="post" action="{{ url_for('auth.verify_otp') }}" data-loading-text="Signing In...">
+      <form method="post" action="{{ url_for('auth.verify_otp') }}" id="otp-verify-form" data-loading-text="Signing In..." novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="mb-3">
           <label for="otp-code" class="form-label">6-Digit OTP Code</label>
-          <input id="otp-code" name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" class="form-control mono fs-5 text-center" required autocomplete="one-time-code" placeholder="000000">
+          <input id="otp-code" name="otp" type="text" inputmode="numeric" maxlength="6" class="form-control mono fs-5 text-center" required autocomplete="one-time-code" placeholder="000000">
+          <div id="otp-code-err" class="sw-field-err" role="alert" hidden></div>
         </div>
 
-        <details class="mb-3">
+        <details class="mb-3" id="otp-reset-details">
           <summary class="small" style="cursor: pointer; color: var(--sw-pink); font-weight: 600;">Also set a new password (optional)</summary>
           <div class="mt-2 pt-2" style="border-top: 1px solid var(--sw-border);">
             <div class="mb-2">
               <label for="otp-npw" class="form-label">New Password (8+ chars, letters &amp; numbers)</label>
               <div class="sw-password-wrap">
-                <input id="otp-npw" name="new_password" type="password" class="form-control pe-5" minlength="8" autocomplete="new-password" placeholder="Optional">
+                <input id="otp-npw" name="new_password" type="password" class="form-control pe-5" autocomplete="new-password" placeholder="Optional">
                 <button type="button" class="sw-password-toggle" data-toggle-password="otp-npw">SHOW</button>
               </div>
+              <div id="otp-npw-err" class="sw-field-err" role="alert" hidden></div>
             </div>
             <div>
               <label for="otp-cpw" class="form-label">Confirm New Password</label>
               <div class="sw-password-wrap">
-                <input id="otp-cpw" name="confirm_password" type="password" class="form-control pe-5" minlength="8" autocomplete="new-password" placeholder="Optional">
+                <input id="otp-cpw" name="confirm_password" type="password" class="form-control pe-5" autocomplete="new-password" placeholder="Optional">
                 <button type="button" class="sw-password-toggle" data-toggle-password="otp-cpw">SHOW</button>
               </div>
+              <div id="otp-cpw-err" class="sw-field-err" role="alert" hidden></div>
             </div>
           </div>
         </details>
@@ -91,4 +97,85 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/three.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/login-visual.js') }}"></script>
+<script>
+  (function () {
+    var fillBtn = document.getElementById("fill-local-otp-btn");
+    var localCodeEl = document.getElementById("local-otp-code");
+    var otpInput = document.getElementById("otp-code");
+    var otpErr = document.getElementById("otp-code-err");
+    var npw = document.getElementById("otp-npw");
+    var npwErr = document.getElementById("otp-npw-err");
+    var cpw = document.getElementById("otp-cpw");
+    var cpwErr = document.getElementById("otp-cpw-err");
+    var form = document.getElementById("otp-verify-form");
+
+    function showErr(input, errEl, msg) {
+      if (!input || !errEl) return true;
+      if (msg) {
+        input.classList.add("is-invalid");
+        input.classList.remove("is-valid");
+        errEl.textContent = msg;
+        errEl.hidden = false;
+        return false;
+      }
+      input.classList.remove("is-invalid");
+      if ((input.value || "").trim()) input.classList.add("is-valid");
+      else input.classList.remove("is-valid");
+      errEl.textContent = "";
+      errEl.hidden = true;
+      return true;
+    }
+
+    if (fillBtn && localCodeEl && otpInput) {
+      fillBtn.addEventListener("click", function () {
+        otpInput.value = (localCodeEl.textContent || "").trim();
+        showErr(otpInput, otpErr, "");
+        otpInput.focus();
+      });
+    }
+
+    if (otpInput) {
+      otpInput.addEventListener("input", function () {
+        otpInput.value = otpInput.value.replace(/\D+/g, "").slice(0, 6);
+        if (otpInput.classList.contains("is-invalid") && /^\d{6}$/.test(otpInput.value)) {
+          showErr(otpInput, otpErr, "");
+        }
+      });
+    }
+
+    if (form) {
+      form.addEventListener("submit", function (e) {
+        var ok = true;
+        var code = (otpInput ? otpInput.value : "").trim();
+        if (!/^\d{6}$/.test(code)) {
+          ok = showErr(otpInput, otpErr, "Enter the 6-digit numeric OTP code.");
+        } else {
+          showErr(otpInput, otpErr, "");
+        }
+
+        var p1 = npw ? npw.value : "";
+        var p2 = cpw ? cpw.value : "";
+        if (p1 || p2) {
+          if (p1.length < 8 || !/[A-Za-z]/.test(p1) || !/\d/.test(p1)) {
+            ok = showErr(npw, npwErr, "New password must be 8+ characters with letters and numbers.") && ok;
+          } else {
+            showErr(npw, npwErr, "");
+          }
+          if (p2 !== p1) {
+            ok = showErr(cpw, cpwErr, "New Password and Confirm Password must match.") && ok;
+          } else {
+            showErr(cpw, cpwErr, "");
+          }
+        } else {
+          showErr(npw, npwErr, "");
+          showErr(cpw, cpwErr, "");
+        }
+
+        if (!ok) {
+          e.preventDefault();
+        }
+      });
+    }
+  })();
+</script>
 {% endblock %}

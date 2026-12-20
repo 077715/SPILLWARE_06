@@ -126,8 +126,9 @@
           var initialNonBaseline = (d.recent_events || []).filter(function (ev) {
             return ev.event_type !== "baseline";
           });
-          if (alertCountEl && initialNonBaseline.length > 0) {
-            alertCountEl.textContent = String(initialNonBaseline.length);
+          alertCount = initialNonBaseline.length;
+          if (alertCountEl && alertCount > 0) {
+            alertCountEl.textContent = String(alertCount);
           }
         } else if (latestEv > Number(prevEv)) {
           var newEvents = (d.recent_events || []).filter(function (ev) {
