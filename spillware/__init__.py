@@ -18,7 +18,6 @@ from spillware.routes.admin import admin_bp
 from spillware.routes.agent_api import agent_api_bp
 from spillware.routes.api import api_bp
 from spillware.routes.auth import auth_bp
-from spillware.routes.demo import demo_bp
 from spillware.routes.owner import owner_bp
 from spillware.security import get_csrf_token, hash_password, load_current_user, require_csrf
 from spillware.services.monitoring import CloudMonitorManager, MonitoringManager, recover_stale_sessions
@@ -135,7 +134,6 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     app.register_blueprint(owner_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(agent_api_bp)
-    app.register_blueprint(demo_bp)
 
     @app.errorhandler(403)
     def forbidden(err: Any):

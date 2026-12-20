@@ -13,7 +13,7 @@ SPILLWARE supports two seamless modes:
 1. **Local Standalone Mode (`SPILLWARE_MODE=local`, default):**
    - Runs Flask + Waitress/Werkzeug directly on Windows with local SQLite (WAL mode) and in-process Watchdog/USB/pywin32 telemetry.
 2. **Cloud + Windows Agent Hybrid Mode (`SPILLWARE_MODE=cloud`):**
-   - **Cloud Web & API Tier** (Render Free Web Service + Neon Free PostgreSQL): hosts the 3D landing page, File Owner & Admin portals, Read-Only Interactive Demo (`/demo`), evidence ledger verification, on-demand PDF/HTML report exports, and signed HTTPS ingestion endpoints (`/api/agent/*`).
+   - **Cloud Web & API Tier** (Render Free Web Service + Neon Free PostgreSQL): hosts the 3D landing page, File Owner & Admin portals, evidence ledger verification, on-demand PDF/HTML report exports, and signed HTTPS ingestion endpoints (`/api/agent/*`).
    - **Windows Monitoring Agent** (`agent/spillware_agent.py`): runs locally on the File Owner's Windows PC using `watchdog`, `psutil`, and `pywin32`, buffers events in a local SQLite spool (`agent_spool.db`) during cloud cold starts or offline windows, and syncs over HTTPS using **Bearer token + timestamp + nonce replay protection + HMAC-SHA256 payload digest**.
 
 ---
@@ -33,7 +33,6 @@ Every finding is tagged explicitly:
 - **Windows Clock Checks:** Compares UTC wall clock against `time.monotonic_ns()` across reboots and logs anomalies.
 - **Windows Audit Collector:** Collects `System`, `Application`, `Kernel-PnP`, and `Security` (`4656`/`4663`/`4660`) Event Logs when permitted.
 - **On-Demand PDF & HTML Exports:** Generates ReportLab PDF and HTML reports directly from persistent database records (works even on ephemeral cloud containers).
-- **Read-Only Interactive Demo (`/demo`):** Safe simulated incident for visitors without a Windows Agent.
 
 ---
 

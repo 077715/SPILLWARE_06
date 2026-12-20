@@ -1348,45 +1348,26 @@ def test_24_agent_auth_replay_rotation_and_sync(tmp_path):
     assert client.post("/api/agent/heartbeat", data=hb_body, headers=build_signed_headers(new_token, hb_body)).status_code == 403
 
 
-def test_25_demo_mode_isolation_and_postgres_sql_translator(app_ctx):
-    """Read-only Demo Mode shows all 4 evidence labels safely and dual-engine SQL translator preserves Postgres parity."""
+def test_25_postgres_sql_translator_and_no_demo_route(app_ctx):
+    """Demo route is removed (404) and dual-engine SQL translator + Manrope theme preserve parity."""
     from spillware.database import FlexRow, SCHEMA_SQL_PG, _split_sql_statements, _translate_qmark_sql
 
-    app, db_path, _reports_dir, _tmp = app_ctx
+    app, _db_path, _reports_dir, _tmp = app_ctx
     client = app.test_client()
 
-    # Seed a private real user and confirm Demo NEVER reveals it
-    conn = connect_db(db_path)
-    try:
-        from spillware.security import hash_password
-        from spillware.services.time_integrity import capture_timestamps
+    # Demo route removed cleanly and homepage does not link /demo
+    assert client.get("/demo").status_code == 404
+    home = client.get("/")
+    assert home.status_code == 200
+    assert b"/demo" not in home.data
+    assert b"JetBrains Mono" not in home.data
 
-        wt, _ = capture_timestamps()
-        conn.execute(
-            "INSERT INTO users (username, full_name, email, password_hash, role, approval_status, is_active, created_at) "
-            "VALUES ('private_real_owner', 'Private Person', 'private_secret@corp.local', ?, 'owner', 'approved', 1, ?)",
-            (hash_password("PrivPass#1"), wt),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-    demo_page = client.get("/demo")
-    assert demo_page.status_code == 200
-    for lbl in (b"Observed", b"Correlated", b"Possible", b"Confirmed"):
-        assert lbl in demo_page.data
-    assert b"private_real_owner" not in demo_page.data
-    assert b"private_secret@corp.local" not in demo_page.data
-    assert client.post("/demo", data={}).status_code == 403
-    d_csrf = _extract_csrf(demo_page.data)
-    assert client.post("/demo", data={"csrf_token": d_csrf}).status_code == 405
-
-    demo_pdf = client.get("/demo/report/pdf")
-    assert demo_pdf.status_code == 200
-    assert demo_pdf.data.startswith(b"%PDF")
-    demo_html = client.get("/demo/report/html")
-    assert demo_html.status_code == 200
-    assert b"Payroll_Q4.xlsx" in demo_html.data
+    # CSS applies Manrope globally for Owner and Admin dashboards
+    css_resp = client.get("/static/css/spillware.css")
+    assert css_resp.status_code == 200
+    assert b"JetBrains Mono" not in css_resp.data
+    assert b'--sw-font-sans: "Manrope"' in css_resp.data
+    assert b'--sw-font-mono: "Manrope"' in css_resp.data
 
     # Dual-engine SQL translation & FlexRow unit assertions
     sql_pg = _translate_qmark_sql("SELECT * FROM users WHERE username = ? AND note LIKE '%?%'", has_params=True)

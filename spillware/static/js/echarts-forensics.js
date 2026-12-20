@@ -7,9 +7,16 @@
   var reducedMotion =
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  var themeRegistered = false;
   function registerChart(el) {
     if (!el || typeof window.echarts === "undefined") return null;
-    var chart = window.echarts.init(el);
+    if (!themeRegistered) {
+      window.echarts.registerTheme("spillware_manrope", {
+        textStyle: { fontFamily: "Manrope, system-ui, sans-serif" }
+      });
+      themeRegistered = true;
+    }
+    var chart = window.echarts.init(el, "spillware_manrope");
     instances.push(chart);
     return chart;
   }

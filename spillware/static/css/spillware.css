@@ -40,22 +40,6 @@
   font-display: swap;
 }
 
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("../fonts/jetbrains-mono-400.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("../fonts/jetbrains-mono-500.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-
 :root {
   color-scheme: light;
   --sw-bg: #fffbfd;              /* Soft White-Pink Canvas */
@@ -95,12 +79,15 @@
   --sw-shadow: 0 12px 30px rgba(219, 39, 119, 0.08);
   --sw-font-display: "Manrope", system-ui, -apple-system, sans-serif;
   --sw-font-sans: "Manrope", system-ui, -apple-system, sans-serif;
-  --bs-body-font-family: var(--sw-font-sans);
-  --sw-font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --sw-font-mono: "Manrope", system-ui, -apple-system, sans-serif;
+  --bs-font-sans-serif: "Manrope", system-ui, -apple-system, sans-serif;
+  --bs-font-monospace: "Manrope", system-ui, -apple-system, sans-serif;
+  --bs-body-font-family: "Manrope", system-ui, -apple-system, sans-serif;
 }
 
 * {
   box-sizing: border-box;
+  font-family: "Manrope", system-ui, -apple-system, sans-serif;
 }
 
 html {
@@ -116,6 +103,10 @@ html, body {
   font-size: 14.5px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+}
+
+code, pre, kbd, samp, .mono {
+  font-family: var(--sw-font-sans);
 }
 
 h1, h2, h3, .sw-display {

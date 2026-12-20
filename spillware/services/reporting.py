@@ -134,7 +134,7 @@ def _render_html_report(evidence: dict[str, Any], generated_at: str, request_id:
 <meta charset="utf-8">
 <title>SPILLWARE Investigation Report #{request_id}</title>
 <style>
-  body {{ font-family: 'Segoe UI', Arial, sans-serif; background:#0b0f11; color:#f4f1ea; margin:0; padding:32px; line-height:1.5; }}
+  body {{ font-family: 'Manrope', system-ui, sans-serif; background:#0b0f11; color:#f4f1ea; margin:0; padding:32px; line-height:1.5; }}
   .wrap {{ max-width:1040px; margin:0 auto; background:#151d21; border:1px solid #253339; border-radius:12px; padding:32px; }}
   h1,h2,h3 {{ color:#f4f1ea; margin-top:24px; }}
   .hdr {{ border-bottom:2px solid #b8ff3b; padding-bottom:16px; margin-bottom:24px; display:flex; justify-content:space-between; align-items:flex-end; }}
@@ -143,7 +143,7 @@ def _render_html_report(evidence: dict[str, Any], generated_at: str, request_id:
   table {{ width:100%; border-collapse:collapse; margin-top:10px; font-size:13px; }}
   th,td {{ border:1px solid #253339; padding:8px 10px; text-align:left; vertical-align:top; }}
   th {{ background:#0f3a40; color:#f4f1ea; }}
-  .mono {{ font-family: Consolas, monospace; font-size:11px; word-break:break-all; }}
+  .mono {{ font-family: 'Manrope', system-ui, sans-serif; font-size:11.5px; word-break:break-all; }}
   .badge {{ padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }}
   .badge-observed {{ background:#0c4a6e; color:#7dd3fc; }}
   .badge-correlated {{ background:#1f3b1f; color:#b8ff3b; }}
